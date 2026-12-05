@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from google import genai
@@ -200,3 +201,215 @@ def classify_comment(client, model, comment_text, prompt):
     result = json.loads(response.text)
 
     return validate_classification(result)
+
+
+def save_classification(
+    connection,
+    comment,
+    result,
+    status,
+    model=None,
+    prompt_version=None,
+    error_message=None
+):
+    """Save or update a comment classification."""
+
+    needs_review = (
+        status == "failed"
+        or comment["post_id"] is None
+        or (
+            result is not None
+            and result["side_effect_flag"]
+        )
+    )
+
+    classified_at = datetime.now(timezone.utc).isoformat()
+
+    connection.execute("""
+        INSERT INTO classifications (
+            comment_id,
+            text_hash,
+            topic,
+            sentiment,
+            side_effect_flag,
+            reason,
+            status,
+            error_message,
+            needs_review,
+            model,
+            prompt_version,
+            classified_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(comment_id) DO UPDATE SET
+            text_hash = excluded.text_hash,
+            topic = excluded.topic,
+            sentiment = excluded.sentiment,
+            side_effect_flag = excluded.side_effect_flag,
+            reason = excluded.reason,
+            status = excluded.status,
+            error_message = excluded.error_message,
+            needs_review = excluded.needs_review,
+            model = excluded.model,
+            prompt_version = excluded.prompt_version,
+            classified_at = excluded.classified_at
+    """, (
+        comment["comment_id"],
+        comment["text_hash"],
+        result["topic"] if result is not None else None,
+        result["sentiment"] if result is not None else None,
+        result["side_effect_flag"] if result is not None else None,
+        result["reason"] if result is not None else None,
+        status,
+        error_message,
+        int(needs_review),
+        model,
+        prompt_version,
+        classified_at
+    ))
+
+    connection.commit()
+
+
+def process_comment(
+    connection,
+    comment,
+    client,
+    model,
+    prompt
+):
+    """Classify and save one comment."""
+
+    comment_text = comment["comment_text"]
+    prompt_version = calculate_text_hash(prompt)
+
+    # Handle blank comments without calling Gemini
+    if not comment_text.strip():
+
+        result = {
+            "topic": "other",
+            "sentiment": "neutral",
+            "side_effect_flag": False,
+            "reason": "Empty or whitespace-only comment."
+        }
+
+        save_classification(
+            connection,
+            comment,
+            result,
+            status="blank"
+        )
+
+        return "blank"
+
+    # Classify nonblank comments using Gemini
+    try:
+        result = classify_comment(
+            client,
+            model,
+            comment_text,
+            prompt
+        )
+
+    except Exception as error:
+
+        save_classification(
+            connection,
+            comment,
+            result=None,
+            status="failed",
+            model=model,
+            prompt_version=prompt_version,
+            error_message=type(error).__name__
+        )
+
+        return "failed"
+
+    # Save a successfully validated classification
+    save_classification(
+        connection,
+        comment,
+        result,
+        status="success",
+        model=model,
+        prompt_version=prompt_version
+    )
+
+    return "success"
+
+
+def classify_pending_comments(
+    connection,
+    client,
+    model,
+    prompt,
+    limit=None
+):
+    """Process comments requiring classification."""
+
+    pending_comments = get_pending_comments(connection)
+
+    if limit is not None:
+        pending_comments = pending_comments[:limit]
+
+    total = len(pending_comments)
+
+    counts = {
+        "success": 0,
+        "blank": 0,
+        "failed": 0
+    }
+
+    print(f"Comments requiring processing: {total}")
+
+    for index, comment in enumerate(
+        pending_comments,
+        start=1
+    ):
+        status = process_comment(
+            connection,
+            comment,
+            client,
+            model,
+            prompt
+        )
+
+        counts[status] += 1
+
+        print(
+            f"[{index}/{total}] "
+            f"{comment['comment_id']}: {status}"
+        )
+
+        # Stop on failure to avoid repeatedly calling
+        # an unavailable API or exhausted quota.
+        if status == "failed":
+            print("Classification stopped. Failed comment saved.")
+            break
+
+    # Update review flags when post relationships change.
+    connection.execute("""
+        UPDATE classifications
+        SET needs_review = CASE
+            WHEN status = 'failed' THEN 1
+            WHEN side_effect_flag = 1 THEN 1
+            WHEN EXISTS (
+                SELECT 1
+                FROM comments
+                WHERE comments.comment_id =
+                    classifications.comment_id
+                AND comments.post_id IS NULL
+            ) THEN 1
+            ELSE 0
+        END
+    """)
+
+    connection.commit()
+
+    print("\n--- Classification summary ---")
+    print(f"Successful: {counts['success']}")
+    print(f"Blank: {counts['blank']}")
+    print(f"Failed: {counts['failed']}")
+    print(f"Not processed: {total - sum(counts.values())}")
+
+    return counts

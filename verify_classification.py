@@ -1,12 +1,15 @@
 
 import sqlite3
 from pathlib import Path
+from unittest.mock import patch
 
 from classifier import (
     calculate_text_hash,
     get_pending_comments,
     load_prompt,
-    validate_classification
+    validate_classification,
+    process_comment,
+    classify_pending_comments
 )
 
 from verify_import import process_delivery
@@ -139,6 +142,213 @@ def verify_response_validation():
     print("PASS: Side-effect topic overrides false flag")
 
 
+def verify_persistence(connection):
+
+    print("\n--- TEST 9: Save classification ---")
+
+    comment_id, comment_text, post_id = connection.execute("""
+        SELECT comment_id, comment_text, post_id
+        FROM comments
+        WHERE TRIM(comment_text) != ''
+        AND post_id IS NOT NULL
+        LIMIT 1
+    """).fetchone()
+
+    comment = {
+        "comment_id": comment_id,
+        "comment_text": comment_text,
+        "text_hash": calculate_text_hash(comment_text),
+        "post_id": post_id
+    }
+
+    fake_result = {
+        "topic": "side_effect",
+        "sentiment": "negative",
+        "side_effect_flag": True,
+        "reason": "Simulated possible side effect."
+    }
+
+    prompt = load_prompt()
+
+    with patch(
+        "classifier.classify_comment",
+        return_value=fake_result
+    ) as mock_classifier:
+
+        status = process_comment(
+            connection,
+            comment,
+            client=None,
+            model="test-model",
+            prompt=prompt
+        )
+
+        mock_classifier.assert_called_once()
+
+    assert status == "success"
+
+    saved = connection.execute("""
+        SELECT
+            topic,
+            sentiment,
+            side_effect_flag,
+            status,
+            needs_review,
+            text_hash
+        FROM classifications
+        WHERE comment_id = ?
+    """, (comment_id,)).fetchone()
+
+    assert saved == (
+        "side_effect",
+        "negative",
+        1,
+        "success",
+        1,
+        comment["text_hash"]
+    )
+
+    print("PASS: Classification and fingerprint saved")
+    print("PASS: Side effect marked for human review")
+
+    print("\n--- TEST 10: Failed classification ---")
+
+    with patch(
+        "classifier.classify_comment",
+        side_effect=ValueError("Simulated invalid response")
+    ):
+
+        status = process_comment(
+            connection,
+            comment,
+            client=None,
+            model="test-model",
+            prompt=prompt
+        )
+
+    assert status == "failed"
+
+    saved = connection.execute("""
+        SELECT
+            topic,
+            status,
+            needs_review,
+            error_message
+        FROM classifications
+        WHERE comment_id = ?
+    """, (comment_id,)).fetchone()
+
+    assert saved == (
+        None,
+        "failed",
+        1,
+        "ValueError"
+    )
+
+    print("PASS: Failed classification recorded")
+    print("PASS: Failed classification requires human review")
+
+    pending_ids = {
+        item["comment_id"]
+        for item in get_pending_comments(connection)
+    }
+
+    assert comment_id in pending_ids
+
+    print("PASS: Failed comment remains pending")
+
+    print("\n--- TEST 11: Retry failed classification ---")
+
+    with patch(
+        "classifier.classify_comment",
+        return_value=fake_result
+    ):
+
+        status = process_comment(
+            connection,
+            comment,
+            client=None,
+            model="test-model",
+            prompt=prompt
+        )
+
+    assert status == "success"
+
+    pending_ids = {
+        item["comment_id"]
+        for item in get_pending_comments(connection)
+    }
+
+    assert comment_id not in pending_ids
+
+    saved_error = connection.execute("""
+        SELECT error_message
+        FROM classifications
+        WHERE comment_id = ?
+    """, (comment_id,)).fetchone()[0]
+
+    assert saved_error is None
+
+    print("PASS: Failed classification successfully retried")
+    print("PASS: Previous error cleared")
+
+    print("\n--- TEST 12: Blank comment handling ---")
+
+    connection.execute("""
+        UPDATE comments
+        SET comment_text = ?
+        WHERE comment_id = ?
+    """, ("   ", comment_id))
+
+    connection.commit()
+
+    blank_comment = {
+        **comment,
+        "comment_text": "   ",
+        "text_hash": calculate_text_hash("   ")
+    }
+
+    with patch(
+        "classifier.classify_comment"
+    ) as mock_classifier:
+
+        status = process_comment(
+            connection,
+            blank_comment,
+            client=None,
+            model="test-model",
+            prompt=prompt
+        )
+
+        mock_classifier.assert_not_called()
+
+    assert status == "blank"
+
+    saved = connection.execute("""
+        SELECT
+            topic,
+            sentiment,
+            side_effect_flag,
+            status,
+            needs_review,
+            model
+        FROM classifications
+        WHERE comment_id = ?
+    """, (comment_id,)).fetchone()
+
+    assert saved == (
+        "other",
+        "neutral",
+        0,
+        "blank",
+        0,
+        None
+    )
+
+    print("PASS: Blank comment handled locally")
+    print("PASS: No API request made")
+
+
 def verify():
     connection = sqlite3.connect(":memory:")
 
@@ -201,6 +411,9 @@ def verify():
 
         # Execute tests 5-8
         verify_response_validation()
+
+        # Execute tests 9-12
+        verify_persistence(connection)
 
         print("\nALL CLASSIFICATION TESTS PASSED")
 
