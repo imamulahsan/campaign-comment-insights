@@ -4,7 +4,9 @@ from pathlib import Path
 
 from classifier import (
     calculate_text_hash,
-    get_pending_comments
+    get_pending_comments,
+    load_prompt,
+    validate_classification
 )
 
 from verify_import import process_delivery
@@ -48,6 +50,93 @@ def simulate_classifications(connection, comments):
         ))
 
     connection.commit()
+
+
+def verify_response_validation():
+
+    # Test 5: Prompt loading
+    print("\n--- TEST 5: Prompt loading ---")
+
+    prompt = load_prompt()
+
+    assert prompt.strip()
+    assert "side_effect" in prompt
+
+    print("PASS: Classification prompt loaded")
+
+    # Test 6: Valid response
+    print("\n--- TEST 6: Valid response ---")
+
+    valid_result = {
+        "topic": "effect",
+        "sentiment": "positive",
+        "side_effect_flag": False,
+        "reason": "Reports a positive product experience."
+    }
+
+    assert validate_classification(valid_result) == valid_result
+
+    print("PASS: Valid response accepted")
+
+    # Test 7: Invalid responses
+    print("\n--- TEST 7: Invalid responses ---")
+
+    invalid_results = [
+        {**valid_result, "topic": "unknown"},
+        {**valid_result, "sentiment": "happy"},
+        {**valid_result, "side_effect_flag": "false"},
+        {**valid_result, "side_effect_flag": 1},
+        {**valid_result, "reason": ""},
+        {**valid_result, "reason": "   "},
+        {**valid_result, "reason": None},
+        {**valid_result, "extra_field": "unexpected"},
+        {"topic": "effect"},
+        "This is not a dictionary"
+    ]
+
+    for invalid_result in invalid_results:
+        try:
+            validate_classification(invalid_result)
+        except ValueError:
+            continue
+
+        raise AssertionError(
+            f"Invalid response accepted: {invalid_result}"
+        )
+
+    print("PASS: All 10 invalid responses rejected")
+
+    # Test 8: Side-effect safety rules
+    print("\n--- TEST 8: Side-effect safety rules ---")
+
+    conflicting_result_1 = {
+        **valid_result,
+        "side_effect_flag": True
+    }
+
+    corrected_1 = validate_classification(
+        conflicting_result_1
+    )
+
+    assert corrected_1["topic"] == "side_effect"
+    assert corrected_1["side_effect_flag"] is True
+
+    print("PASS: True flag overrides conflicting topic")
+
+    conflicting_result_2 = {
+        **valid_result,
+        "topic": "side_effect",
+        "side_effect_flag": False
+    }
+
+    corrected_2 = validate_classification(
+        conflicting_result_2
+    )
+
+    assert corrected_2["topic"] == "side_effect"
+    assert corrected_2["side_effect_flag"] is True
+
+    print("PASS: Side-effect topic overrides false flag")
 
 
 def verify():
@@ -109,6 +198,9 @@ def verify():
         assert len(pending) == 0
 
         print("PASS: Zero additional classifications required")
+
+        # Execute tests 5-8
+        verify_response_validation()
 
         print("\nALL CLASSIFICATION TESTS PASSED")
 
