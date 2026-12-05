@@ -6,7 +6,8 @@ from pathlib import Path
 from importer import (
     import_products,
     import_campaigns,
-    import_posts
+    import_posts,
+    import_comments
 )
 
 
@@ -45,6 +46,7 @@ def main():
         import_products(connection, delivery_folder)
         import_campaigns(connection, delivery_folder)
         import_posts(connection, delivery_folder)
+        import_comments(connection, delivery_folder)
 
         connection.commit()
 

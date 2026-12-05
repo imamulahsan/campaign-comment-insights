@@ -1,7 +1,7 @@
 
 import csv
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def import_products(connection, delivery_folder):
@@ -207,9 +207,20 @@ def normalize_timestamp(value):
     if not value:
         return None
 
+    # Unix timestamp
+    if value.isdigit():
+        timestamp = datetime.fromtimestamp(
+            int(value), tz=timezone.utc
+        )
+
+        return timestamp.strftime("%Y-%m-%d %H:%M:%S")
+
     formats = [
         "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M"
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%d.%m.%Y %H:%M",
+        "%m/%d/%Y %I:%M %p"
     ]
 
     for timestamp_format in formats:
@@ -226,3 +237,156 @@ def normalize_timestamp(value):
             continue
 
     raise ValueError(f"Unknown timestamp format: {value}")
+
+
+def prepare_comment(row, existing_posts):
+    original_post_id = row["post_id"].strip()
+
+    if original_post_id in existing_posts:
+        post_id = original_post_id
+    else:
+        post_id = None
+
+    created_at = normalize_timestamp(row["created_at"])
+    edited_at = normalize_timestamp(row["edited_at"])
+
+    return {
+        "comment_id": row["comment_id"].strip(),
+        "post_id": post_id,
+        "original_post_id": original_post_id,
+        "author_handle": row["author_handle"],
+        "created_at": created_at,
+        "edited_at": edited_at,
+        "comment_text": row["comment_text"],
+        "likes": normalize_integer(row["likes"]),
+        "version_at": edited_at or created_at
+    }
+
+
+def import_comments(connection, delivery_folder):
+    file_path = delivery_folder / "comments.csv"
+
+    # Load valid post IDs from SQLite
+    existing_posts = {
+        row[0]
+        for row in connection.execute(
+            "SELECT post_id FROM posts"
+        )
+    }
+
+    newest_comments = {}
+    processed_rows = 0
+
+    with file_path.open(
+        "r", encoding="utf-8-sig", newline=""
+    ) as file:
+        reader = csv.DictReader(file)
+
+        for row in reader:
+            comment = prepare_comment(row, existing_posts)
+            comment_id = comment["comment_id"]
+
+            if not comment_id or not comment["created_at"]:
+                raise ValueError("Missing comment ID or timestamp")
+
+            previous = newest_comments.get(comment_id)
+
+            # Keep the newest version within the CSV
+            if previous is None:
+                newest_comments[comment_id] = comment
+
+            elif comment["version_at"] > previous["version_at"]:
+                newest_comments[comment_id] = comment
+
+            elif (
+                comment["version_at"] == previous["version_at"]
+                and comment["comment_text"] != previous["comment_text"]
+            ):
+                raise ValueError(
+                    f"Conflicting comment versions: {comment_id}"
+                )
+
+            processed_rows += 1
+
+    new_count = 0
+    changed_count = 0
+    unchanged_count = 0
+    older_skipped = 0
+
+    for comment in newest_comments.values():
+        existing = connection.execute("""
+            SELECT version_at, comment_text
+            FROM comments
+            WHERE comment_id = ?
+        """, (comment["comment_id"],)).fetchone()
+
+        if existing is None:
+            new_count += 1
+
+        else:
+            old_version, old_text = existing
+
+            if comment["version_at"] < old_version:
+                older_skipped += 1
+                continue
+
+            if comment["comment_text"] != old_text:
+                if comment["version_at"] == old_version:
+                    raise ValueError(
+                        f"Conflicting text: {comment['comment_id']}"
+                    )
+
+                changed_count += 1
+            else:
+                unchanged_count += 1
+
+        connection.execute("""
+            INSERT INTO comments (
+                comment_id,
+                post_id,
+                original_post_id,
+                author_handle,
+                created_at,
+                edited_at,
+                comment_text,
+                likes,
+                version_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(comment_id) DO UPDATE SET
+                post_id = excluded.post_id,
+                original_post_id = excluded.original_post_id,
+                author_handle = excluded.author_handle,
+                created_at = excluded.created_at,
+                edited_at = excluded.edited_at,
+                comment_text = excluded.comment_text,
+                likes = excluded.likes,
+                version_at = excluded.version_at
+        """, (
+            comment["comment_id"],
+            comment["post_id"],
+            comment["original_post_id"],
+            comment["author_handle"],
+            comment["created_at"],
+            comment["edited_at"],
+            comment["comment_text"],
+            comment["likes"],
+            comment["version_at"]
+        ))
+
+    # Repair relationships if a missing post arrives later
+    connection.execute("""
+        UPDATE comments
+        SET post_id = original_post_id
+        WHERE post_id IS NULL
+        AND original_post_id IN (
+            SELECT post_id FROM posts
+        )
+    """)
+
+    print(f"Comment rows processed: {processed_rows}")
+    print(f"Unique incoming IDs: {len(newest_comments)}")
+    print(f"New comments: {new_count}")
+    print(f"Changed comment texts: {changed_count}")
+    print(f"Unchanged comment texts: {unchanged_count}")
+    print(f"Older versions skipped: {older_skipped}")
