@@ -97,6 +97,47 @@ def import_campaigns(connection, delivery_folder):
     print(f"Campaign rows processed: {processed_rows}")
 
 
+def import_posts(connection, delivery_folder):
+    file_path = delivery_folder / "posts.csv"
+
+    processed_rows = 0
+
+    with file_path.open(
+        "r", encoding="utf-8-sig", newline=""
+    ) as file:
+        reader = csv.DictReader(file)
+
+        for row in reader:
+            connection.execute("""
+                INSERT INTO posts (
+                    post_id,
+                    campaign_id,
+                    platform,
+                    published_at,
+                    impressions,
+                    likes
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(post_id) DO UPDATE SET
+                    campaign_id = excluded.campaign_id,
+                    platform = excluded.platform,
+                    published_at = excluded.published_at,
+                    impressions = excluded.impressions,
+                    likes = excluded.likes
+            """, (
+                row["post_id"].strip(),
+                row["campaign_id"].strip(),
+                normalize_platform(row["platform"]),
+                normalize_timestamp(row["published_at"]),
+                normalize_integer(row["impressions"]),
+                normalize_integer(row["likes"])
+            ))
+
+            processed_rows += 1
+
+    print(f"Post rows processed: {processed_rows}")
+
+
 def normalize_date(value):
     value = value.strip()
 
@@ -129,3 +170,59 @@ def normalize_budget(value):
         value = value.replace(".", "")
 
     return float(value)
+
+
+def normalize_platform(value):
+    value = value.strip().lower()
+
+    platforms = {
+        "facebook": "Facebook",
+        "fb": "Facebook",
+        "instagram": "Instagram",
+        "insta": "Instagram",
+        "ig": "Instagram",
+        "tiktok": "TikTok",
+        "youtube": "YouTube"
+    }
+
+    return platforms.get(value, value)
+
+
+def normalize_integer(value):
+    value = value.strip()
+
+    if not value:
+        return None
+
+    # Handle German thousands separators
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", value):
+        value = value.replace(".", "")
+
+    return int(value)
+
+
+def normalize_timestamp(value):
+    value = value.strip()
+
+    if not value:
+        return None
+
+    formats = [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M"
+    ]
+
+    for timestamp_format in formats:
+        try:
+            timestamp = datetime.strptime(
+                value, timestamp_format
+            )
+
+            return timestamp.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+
+        except ValueError:
+            continue
+
+    raise ValueError(f"Unknown timestamp format: {value}")

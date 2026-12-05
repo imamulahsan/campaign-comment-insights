@@ -3,7 +3,11 @@ import argparse
 import sqlite3
 from pathlib import Path
 
-from importer import import_products, import_campaigns
+from importer import (
+    import_products,
+    import_campaigns,
+    import_posts
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -40,6 +44,7 @@ def main():
 
         import_products(connection, delivery_folder)
         import_campaigns(connection, delivery_folder)
+        import_posts(connection, delivery_folder)
 
         connection.commit()
 
