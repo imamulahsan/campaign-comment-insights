@@ -51,3 +51,51 @@ CREATE TABLE IF NOT EXISTS comments (
     FOREIGN KEY (post_id)
         REFERENCES posts(post_id)
 );
+
+-- Comment classifications table
+CREATE TABLE IF NOT EXISTS classifications (
+    comment_id TEXT PRIMARY KEY NOT NULL,
+    text_hash TEXT NOT NULL,
+
+    topic TEXT CHECK (
+        topic IN (
+            'effect',
+            'side_effect',
+            'price_availability',
+            'usage_question',
+            'other',
+            'spam'
+        )
+    ),
+
+    sentiment TEXT CHECK (
+        sentiment IN (
+            'positive',
+            'neutral',
+            'negative'
+        )
+    ),
+
+    side_effect_flag INTEGER CHECK (
+        side_effect_flag IN (0, 1)
+    ),
+
+    reason TEXT,
+
+    status TEXT NOT NULL CHECK (
+        status IN ('success', 'blank', 'failed')
+    ),
+
+    error_message TEXT,
+
+    needs_review INTEGER NOT NULL DEFAULT 1 CHECK (
+        needs_review IN (0, 1)
+    ),
+
+    model TEXT,
+    prompt_version TEXT,
+    classified_at TEXT,
+
+    FOREIGN KEY (comment_id)
+        REFERENCES comments(comment_id)
+);
