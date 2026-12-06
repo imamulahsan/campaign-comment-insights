@@ -394,3 +394,194 @@ python evaluate.py
 - Ensure reporting excludes incomplete and outdated classifications.
 
 LLM-generated side-effect flags are potential safety signals for human review, not medically confirmed adverse reactions.
+
+## openFDA API Enrichment
+
+The application enriches pharmaceutical products with adverse-event report counts retrieved from the public openFDA drug event API.
+
+Endpoint:
+
+`https://api.fda.gov/drug/event.json`
+
+The fictional product names are not used directly in API searches. Instead, the application searches for their real active ingredients.
+
+### Ingredient normalization
+
+An explicit mapping converts stored pharmaceutical ingredient descriptions into exact FDA search terms.
+
+| Product        | Original active ingredient | FDA search term               |
+| -------------- | -------------------------- | ----------------------------- |
+| Calmeryn Night | Diphenhydramine HCl 50 mg  | DIPHENHYDRAMINE HYDROCHLORIDE |
+| Gastrelle      | Calcium Carbonate 680mg    | CALCIUM CARBONATE             |
+| Dermolyx       | hydrocortisone 1%          | HYDROCORTISONE                |
+
+Original ingredient descriptions are preserved in the database. Unsupported ingredients are rejected rather than guessed.
+
+### API search strategy
+
+The application searches the harmonized ingredient field:
+
+`patient.drug.openfda.substance_name.exact`
+
+Example query:
+
+`patient.drug.openfda.substance_name.exact:"CALCIUM CARBONATE"`
+
+The request uses `limit=1` to avoid downloading unnecessary report records. The total matching report count is extracted from:
+
+`response["meta"]["results"]["total"]`
+
+No API key is required for the implemented workload.
+
+### Database persistence
+
+The `fda_enrichment` table maintains one current enrichment record per product.
+
+It stores:
+
+- Product ID and original active ingredient.
+- Normalized ingredient and exact API search query.
+- Matching report count.
+- FDA dataset update date.
+- Retrieval timestamp in UTC.
+- Processing status and error details.
+
+The product ID is both a primary key and a foreign key referencing the products table.
+
+SQLite UPSERT operations update existing enrichment records without creating duplicates.
+
+### Caching and incremental enrichment
+
+The default cache lifetime is seven days.
+
+Existing enrichment results are reused when:
+
+- The original active ingredient remains unchanged.
+- The normalized ingredient remains unchanged.
+- The search query remains unchanged.
+- The stored status is successful or confirmed no-results.
+- The retrieval timestamp is valid and the cache has not expired.
+
+Failed, expired, missing or outdated records are eligible for another retrieval attempt.
+
+A forced refresh can bypass the cache.
+
+### Error handling
+
+Three enrichment statuses are supported:
+
+| Status     | Meaning                                      | Report count    |
+| ---------- | -------------------------------------------- | --------------- |
+| success    | Valid FDA response                           | Retrieved count |
+| no_results | Confirmed HTTP 404 no-matches response       | 0               |
+| failed     | Network, HTTP or response-validation failure | NULL            |
+
+Timeouts, invalid responses, unsupported ingredients and HTTP errors are handled explicitly.
+
+A failed request is never interpreted as zero adverse-event reports.
+
+Products are processed independently, allowing successful results to be preserved when another product fails.
+
+### Production enrichment results
+
+The following counts were retrieved on 6 December 2026. The FDA dataset reported its last update as 28 October 2026.
+
+| Product         | Campaign side-effect signals | FDA ingredient-matching reports |
+| --------------- | ---------------------------: | ------------------------------: |
+| Calmeryn Night  |                           53 |                         401,297 |
+| Gastrelle       |                           87 |                         359,787 |
+| Dermolyx        |                           92 |                         114,667 |
+| Unknown product |                            2 |                  Not applicable |
+
+These values are a recorded snapshot. The application retrieves and stores counts dynamically rather than hardcoding them.
+
+The initial production enrichment required three API requests. An immediate replay reused all three cached records and required zero additional requests.
+
+### Running FDA enrichment
+
+FDA enrichment is automatically included in the delivery pipeline:
+
+```bash
+python main.py data/delivery_2
+```
+
+Skip FDA enrichment:
+
+```bash
+python main.py data/delivery_2 --skip-fda
+```
+
+Force FDA refresh:
+
+```bash
+python main.py data/delivery_2 --refresh-fda
+```
+
+Configure cache lifetime:
+
+```bash
+python main.py data/delivery_2 --fda-max-age-days 14
+```
+
+Refresh FDA data independently of comment processing:
+
+```bash
+python run_fda.py
+```
+
+Force an independent refresh:
+
+```bash
+python run_fda.py --force-refresh
+```
+
+Inspect persisted FDA data:
+
+```bash
+python inspect_fda.py
+```
+
+The `--import-only` option skips both Gemini classification and FDA enrichment.
+
+### Verification
+
+Automated FDA verification scripts:
+
+```bash
+python verify_fda_schema.py
+python verify_fda_client.py
+python verify_fda_persistence.py
+```
+
+All 31 FDA-related automated test scenarios passed.
+
+Together with the 48 existing import and classification scenarios, all 79 automated test scenarios passed.
+
+Production integration checks confirmed:
+
+- Three valid FDA enrichment records.
+- All 3,464 comments and classifications preserved.
+- Zero pending classifications.
+- Zero foreign-key violations.
+- Successful SQLite integrity checks.
+- Zero Gemini and openFDA requests when replaying an unchanged delivery with fresh cached results.
+
+### Interpretation and limitations
+
+FDA report counts represent records matching an active ingredient, not confirmed adverse reactions caused by the fictional campaign products.
+
+The searches are not restricted by country, reporting period, dosage, administration route or drug involvement role. Reports may contain multiple medications, and harmonized ingredient fields may be incomplete.
+
+Exact ingredient matching may exclude related chemical variants. Diphenhydramine and diphenhydramine hydrochloride are indexed separately; this implementation searches the hydrochloride salt to match the supplied formulation.
+
+Campaign comment signals and FDA report counts describe different populations and reporting systems. They must not be interpreted as directly comparable adverse-reaction rates or used to establish comparative product safety.
+
+Current implementation limitations include:
+
+- Ingredient normalization supports the supplied formulations only.
+- Only the latest enrichment snapshot is retained.
+- A failed refresh replaces the previous snapshot with an explicit unavailable status.
+- Automatic retry backoff is not implemented.
+- Cache freshness reflects retrieval time, not necessarily freshness of the underlying FDA dataset.
+
+Data source: https://open.fda.gov/apis/drug/event/

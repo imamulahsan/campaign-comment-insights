@@ -113,3 +113,59 @@ All AI-assisted implementation changes were tested locally. Automated tests used
 Real API smoke tests, full dataset processing, interruption recovery, database integrity checks and labelled-sample evaluation were used to verify application behaviour.
 
 The evaluation achieved complete agreement with the reference labels on 18 comparable samples. Two samples were excluded because their reference text differed from the current stored text. The small evaluation sample does not guarantee equivalent performance on the entire dataset.
+
+## Milestone 3 — openFDA API Enrichment
+
+### AI mistake: Multiline Python code provided for an interactive interpreter
+
+**AI suggestion:** Execute a multiline API-testing loop directly inside the Python 3.11 interactive interpreter.
+
+**Problem:** Blank lines inside the pasted loop terminated the interactive code block prematurely. This resulted in repeated `IndentationError` messages and prevented the remaining API tests from executing.
+
+**Correction:** Moved the complete API-testing logic into a standalone Python script named `test_fda_api.py`.
+
+Running the script directly from PowerShell successfully tested all three product ingredients, the diphenhydramine base ingredient and a nonexistent ingredient.
+
+**Lesson learned:** Longer Python examples should be supplied as executable script files when working with the standard Python interactive interpreter.
+
+### AI-assisted design decision: Ingredient normalization
+
+The original product data includes active ingredient names combined with dosage or concentration information.
+
+Instead of using a general-purpose text-removal algorithm, an explicit ingredient mapping was implemented for the supplied products.
+
+Real API testing also showed different matching report counts for diphenhydramine and diphenhydramine hydrochloride.
+
+Adding these counts together could double-count overlapping reports. The implementation therefore uses the exact hydrochloride salt name to match the supplied product formulation.
+
+This narrow search strategy is documented as a limitation rather than presented as comprehensive ingredient coverage.
+
+### AI-assisted error-handling verification
+
+The API was tested using a deliberately nonexistent ingredient.
+
+The real response returned HTTP 404 with the error code `NOT_FOUND` and the message `No matches found!`.
+
+The production implementation distinguishes this confirmed no-results response from unrelated HTTP failures.
+
+Confirmed no-results responses are stored with a count of zero. Failed requests are stored with a NULL count and explicit error information.
+
+This prevents misleading safety reporting when external data is unavailable.
+
+### AI-assisted caching design
+
+The application uses a seven-day cache lifetime to avoid unnecessary requests.
+
+Automated tests verified cache reuse, expiration, changed ingredients, failed requests, failure recovery, confirmed zero-result responses and forced refresh.
+
+A known limitation is that failed refreshes replace previously successful snapshots. Historical snapshot preservation is documented as a future improvement.
+
+### Verification summary
+
+All AI-assisted implementation changes were tested using mocked HTTP responses, in-memory SQLite databases and real openFDA API requests.
+
+The 31 FDA-related automated test scenarios passed.
+
+All 79 automated test scenarios across the project passed during regression testing.
+
+The complete delivery pipeline was verified against the production database. Replaying an unchanged delivery required zero Gemini requests and zero openFDA requests while preserving all existing classifications and enrichment records.
