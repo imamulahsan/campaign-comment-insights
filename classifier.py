@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -560,3 +561,226 @@ def classify_batch(client, model, comments, prompt):
         results,
         comments
     )
+
+
+def process_batch(
+    connection,
+    comments,
+    client,
+    model,
+    prompt
+):
+    """Classify and save one batch of nonblank comments."""
+
+    if not comments:
+        raise ValueError("Batch must not be empty")
+
+    prompt_version = calculate_text_hash(prompt)
+
+    try:
+        results = classify_batch(
+            client,
+            model,
+            comments,
+            prompt
+        )
+
+    except Exception as error:
+
+        for comment in comments:
+            save_classification(
+                connection,
+                comment,
+                result=None,
+                status="failed",
+                model=model,
+                prompt_version=prompt_version,
+                error_message=type(error).__name__
+            )
+
+        print(f"Batch failed: {type(error).__name__}")
+
+        return "failed"
+
+    for comment in comments:
+
+        result = results[comment["comment_id"]]
+
+        save_classification(
+            connection,
+            comment,
+            result,
+            status="success",
+            model=model,
+            prompt_version=prompt_version
+        )
+
+    return "success"
+
+
+def refresh_review_flags(connection):
+    """Refresh review flags using current comment data."""
+
+    pending_ids = {
+        comment["comment_id"]
+        for comment in get_pending_comments(connection)
+    }
+
+    connection.execute("""
+        UPDATE classifications
+        SET needs_review = CASE
+            WHEN status = 'failed' THEN 1
+            WHEN side_effect_flag = 1 THEN 1
+            WHEN EXISTS (
+                SELECT 1
+                FROM comments
+                WHERE comments.comment_id =
+                    classifications.comment_id
+                AND comments.post_id IS NULL
+            ) THEN 1
+            ELSE 0
+        END
+    """)
+
+    connection.executemany("""
+        UPDATE classifications
+        SET needs_review = 1
+        WHERE comment_id = ?
+    """, [(comment_id,) for comment_id in pending_ids])
+
+    connection.commit()
+
+
+def classify_pending_batches(
+    connection,
+    client,
+    model,
+    prompt,
+    limit=None,
+    batch_size=10,
+    request_interval=5.0,
+    verbose=True
+):
+    """Process pending comments in rate-limited batches."""
+
+    if batch_size < 1:
+        raise ValueError("Batch size must be greater than zero")
+
+    if request_interval < 0:
+        raise ValueError("Request interval cannot be negative")
+
+    if limit is not None and limit < 1:
+        raise ValueError("Limit must be greater than zero")
+
+    pending = get_pending_comments(connection)
+
+    total_pending = len(pending)
+
+    if limit is not None:
+        pending = pending[:limit]
+
+    counts = {
+        "success": 0,
+        "blank": 0,
+        "failed": 0,
+        "api_requests": 0
+    }
+
+    print(f"Total pending comments: {total_pending}")
+    print(f"Selected for processing: {len(pending)}")
+    print(f"Batch size: {batch_size}")
+
+    # Separate blank and nonblank comments
+    blank_comments = [
+        comment for comment in pending
+        if not comment["comment_text"].strip()
+    ]
+
+    nonblank_comments = [
+        comment for comment in pending
+        if comment["comment_text"].strip()
+    ]
+
+    # Handle blank comments locally
+    for comment in blank_comments:
+
+        status = process_comment(
+            connection,
+            comment,
+            client,
+            model,
+            prompt
+        )
+
+        counts[status] += 1
+
+    # Process nonblank comments in batches
+    last_request_started = None
+
+    total_batches = (
+        len(nonblank_comments) + batch_size - 1
+    ) // batch_size
+
+    for start in range(
+        0,
+        len(nonblank_comments),
+        batch_size
+    ):
+
+        batch = nonblank_comments[
+            start:start + batch_size
+        ]
+
+        batch_number = start // batch_size + 1
+
+        # Respect the interval between API request starts
+        if last_request_started is not None:
+
+            elapsed = (
+                time.monotonic() - last_request_started
+            )
+
+            wait_time = request_interval - elapsed
+
+            if wait_time > 0:
+                time.sleep(wait_time)
+
+        last_request_started = time.monotonic()
+
+        counts["api_requests"] += 1
+
+        status = process_batch(
+            connection,
+            batch,
+            client,
+            model,
+            prompt
+        )
+
+        counts[status] += len(batch)
+
+        if verbose:
+            print(
+                f"Batch {batch_number}/{total_batches}: "
+                f"{len(batch)} comments - {status}"
+            )
+
+        if status == "failed":
+            print(
+                "Processing stopped. "
+                "Failed batch saved for retry."
+            )
+            break
+
+    refresh_review_flags(connection)
+
+    remaining = len(get_pending_comments(connection))
+
+    print("\n--- Batch classification summary ---")
+    print(f"Successful: {counts['success']}")
+    print(f"Blank: {counts['blank']}")
+    print(f"Failed: {counts['failed']}")
+    print(f"API requests: {counts['api_requests']}")
+    print(f"Still pending: {remaining}")
+
+    return counts
