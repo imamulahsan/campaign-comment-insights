@@ -20,6 +20,31 @@ The application cleans and imports successive CSV deliveries into SQLite, classi
 
 ## Quick start
 
+## Dashboard Preview
+
+The application provides four interactive dashboard pages.
+The screenshots below show the application running with
+the supplied processed dataset.
+
+### Overview
+
+![Campaign overview](screenshots/01_overview.png)
+
+### Campaign Sentiment Analysis
+
+![Campaign sentiment analysis](screenshots/02_campaigns.png)
+
+### Product Safety and openFDA Enrichment
+
+![Product safety](screenshots/03_product_safety.png)
+
+### Human Review
+
+![Human review interface](screenshots/04_human_review.png)
+
+For installation and demonstration instructions,
+see [QUICKSTART.md](QUICKSTART.md).
+
 ### Requirements
 
 - Python 3.11 (development environment: 3.11.3), pip and Git.
