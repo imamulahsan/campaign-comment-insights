@@ -536,3 +536,124 @@ def get_product_safety_summary(comments, products):
         "possible_side_effects",
         ascending=False
     ).reset_index(drop=True)
+
+
+def get_review_queue(
+    comments,
+    category="All review reasons",
+    search=None
+):
+    """Return comments requiring human assessment."""
+
+    queue = comments.loc[
+        comments["requires_review"]
+    ].copy()
+
+    if category == "Possible side effects":
+
+        queue = queue.loc[
+            queue["possible_side_effect"]
+        ]
+
+    elif category == "Unresolved post references":
+
+        queue = queue.loc[
+            queue["unresolved_post"]
+        ]
+
+    elif category == "Pending or invalid classifications":
+
+        queue = queue.loc[
+            ~queue["classification_valid"]
+        ]
+
+    elif category != "All review reasons":
+
+        raise ValueError(
+            f"Unknown review category: {category}"
+        )
+
+    if search and search.strip():
+
+        search = search.strip()
+
+        searchable_columns = [
+            "comment_id",
+            "comment_text",
+            "reason",
+            "product_name",
+            "campaign_name",
+            "original_post_id"
+        ]
+
+        matches = pd.Series(
+            False,
+            index=queue.index
+        )
+
+        for column in searchable_columns:
+
+            matches = matches | (
+                queue[column]
+                .fillna("")
+                .astype(str)
+                .str.contains(
+                    search,
+                    case=False,
+                    regex=False,
+                    na=False
+                )
+            )
+
+        queue = queue.loc[matches].copy()
+
+    queue["review_reason"] = queue.apply(
+        describe_review_reason,
+        axis=1
+    )
+
+    return queue.sort_values(
+        [
+            "possible_side_effect",
+            "comment_date",
+            "comment_id"
+        ],
+        ascending=[
+            False,
+            False,
+            True
+        ],
+        na_position="last"
+    ).reset_index(drop=True)
+
+
+def describe_review_reason(row):
+    """Explain why a comment needs human review."""
+
+    reasons = []
+
+    if row["possible_side_effect"]:
+
+        reasons.append(
+            "Possible side effect"
+        )
+
+    if row["unresolved_post"]:
+
+        reasons.append(
+            "Unresolved post reference"
+        )
+
+    if not row["classification_valid"]:
+
+        reasons.append(
+            "Pending or invalid classification"
+        )
+
+    if not reasons:
+
+        reasons.append(
+            "Stored review requirement"
+        )
+
+    return " | ".join(reasons)

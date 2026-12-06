@@ -10,7 +10,8 @@ from dashboard_data import (
     load_dashboard_data,
     filter_comments,
     get_campaign_sentiment,
-    get_product_safety_summary
+    get_product_safety_summary,
+    get_review_queue
 )
 
 
@@ -1264,12 +1265,527 @@ def render_product_safety(data):
 
 
 def render_human_review(data):
+    """Display comments requiring human assessment."""
+
+    comments = data["comments"]
 
     st.title("Human review")
 
-    st.info(
-        "The human review queue "
-        "will be implemented in Step 5.8."
+    st.caption(
+        "Inspect possible safety signals, "
+        "unresolved relationships and "
+        "classification quality issues."
+    )
+
+    # -------------------------------------
+    # REVIEW METRICS
+    # -------------------------------------
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Requires human review",
+        format_number(
+            comments["requires_review"].sum()
+        )
+    )
+
+    col2.metric(
+        "Possible side effects",
+        format_number(
+            comments["possible_side_effect"].sum()
+        )
+    )
+
+    col3.metric(
+        "Unresolved references",
+        format_number(
+            comments["unresolved_post"].sum()
+        )
+    )
+
+    col4.metric(
+        "Pending / invalid",
+        format_number(
+            (~comments["classification_valid"]).sum()
+        )
+    )
+
+    st.caption(
+        "Review categories may overlap. "
+        "The total review queue counts unique comments."
+    )
+
+    st.warning(
+        "AI-generated side-effect flags are screening "
+        "signals, not confirmed adverse reactions. "
+        "Human assessment is required."
+    )
+
+    st.divider()
+
+    # -------------------------------------
+    # REVIEW FILTERS
+    # -------------------------------------
+
+    st.subheader("Filter review queue")
+
+    category = st.selectbox(
+        "Review category",
+        [
+            "All review reasons",
+            "Possible side effects",
+            "Unresolved post references",
+            "Pending or invalid classifications"
+        ],
+        key="review_category"
+    )
+
+    base_queue = get_review_queue(
+        comments,
+        category=category
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+
+        selected_products = st.multiselect(
+            "Products",
+            options=sorted(
+                base_queue["product_name"].unique()
+            ),
+            placeholder="All products",
+            key="review_products"
+        )
+
+    product_filtered = filter_comments(
+        base_queue,
+        products=selected_products or None
+    )
+
+    with col2:
+
+        selected_campaigns = st.multiselect(
+            "Campaigns",
+            options=sorted(
+                product_filtered["campaign_name"]
+                .unique()
+            ),
+            placeholder="All campaigns",
+            key="review_campaigns"
+        )
+
+    campaign_filtered = filter_comments(
+        product_filtered,
+        campaigns=selected_campaigns or None
+    )
+
+    with col3:
+
+        selected_platforms = st.multiselect(
+            "Platforms",
+            options=sorted(
+                campaign_filtered["platform"].unique()
+            ),
+            placeholder="All platforms",
+            key="review_platforms"
+        )
+
+    filtered = filter_comments(
+        campaign_filtered,
+        platforms=selected_platforms or None
+    )
+
+    search = st.text_input(
+        "Search comments",
+        placeholder=(
+            "Comment ID, text, product or campaign..."
+        ),
+        key="review_search"
+    )
+
+    queue = get_review_queue(
+        filtered,
+        category=category,
+        search=search
+    )
+
+    st.caption(
+        f"Showing {len(queue):,} of "
+        f"{int(comments['requires_review'].sum()):,} "
+        "comments requiring review."
+    )
+
+    if queue.empty:
+
+        st.info(
+            "No comments match the selected "
+            "review filters."
+        )
+
+        return
+
+    # -------------------------------------
+    # REVIEW QUEUE TABLE
+    # -------------------------------------
+
+    st.subheader("Review queue")
+
+    table = queue[
+        [
+            "comment_id",
+            "product_name",
+            "campaign_name",
+            "platform",
+            "review_reason",
+            "comment_text"
+        ]
+    ].copy()
+
+    table = table.rename(
+        columns={
+            "comment_id": "Comment ID",
+            "product_name": "Product",
+            "campaign_name": "Campaign",
+            "platform": "Platform",
+            "review_reason": "Review reason",
+            "comment_text": "Original comment"
+        }
+    )
+
+    st.dataframe(
+        table,
+        hide_index=True,
+        width="stretch",
+        height=400,
+        column_config={
+            "Original comment":
+                st.column_config.TextColumn(
+                    width="large"
+                ),
+            "Review reason":
+                st.column_config.TextColumn(
+                    width="medium"
+                )
+        }
+    )
+
+    st.divider()
+
+    # -------------------------------------
+    # COMMENT SELECTION
+    # -------------------------------------
+
+    st.subheader("Inspect individual comment")
+
+    selected_id = st.selectbox(
+        "Select comment ID",
+        options=queue["comment_id"].tolist(),
+        key="review_selected_comment"
+    )
+
+    row = queue.loc[
+        queue["comment_id"].eq(selected_id)
+    ].iloc[0]
+
+    def display_value(value):
+
+        if pd.isna(value):
+            return "Unavailable"
+
+        if str(value).strip() == "":
+            return "Empty"
+
+        return str(value)
+
+    # -------------------------------------
+    # ORIGINAL COMMENT
+    # -------------------------------------
+
+    with st.container(border=True):
+
+        st.subheader(selected_id)
+
+        st.caption(
+            f"Review reason: {row['review_reason']}"
+        )
+
+        st.markdown("**Original comment**")
+
+        if row["comment_text"].strip():
+
+            st.text(row["comment_text"])
+
+        else:
+
+            st.info(
+                "Empty or whitespace-only comment."
+            )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+
+            st.write(
+                "**Created at:**",
+                display_value(
+                    row["created_at"]
+                )
+            )
+
+            st.write(
+                "**Comment likes:**",
+                display_value(
+                    row["comment_likes"]
+                )
+            )
+
+        with col2:
+
+            st.write(
+                "**Edited at:**",
+                display_value(
+                    row["edited_at"]
+                )
+            )
+
+    # -------------------------------------
+    # CLASSIFICATION DETAILS
+    # -------------------------------------
+
+    with st.container(border=True):
+
+        st.subheader("AI classification")
+
+        if not row["classification_valid"]:
+
+            st.error(
+                "This comment does not have a "
+                "current valid classification. "
+                "Previous labels must not be "
+                "treated as current results."
+            )
+
+            st.write(
+                "**Stored status:**",
+                display_value(
+                    row["classification_status"]
+                )
+            )
+
+            if pd.notna(row["error_message"]):
+
+                st.write(
+                    "**Error:**",
+                    row["error_message"]
+                )
+
+        else:
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Topic",
+                TOPIC_LABELS.get(
+                    row["topic"],
+                    row["topic"]
+                )
+            )
+
+            col2.metric(
+                "Sentiment",
+                row["sentiment"].capitalize()
+            )
+
+            col3.metric(
+                "Side-effect flag",
+                "True"
+                if row["possible_side_effect"]
+                else "False"
+            )
+
+            st.markdown("**Classification reason**")
+
+            st.text(row["reason"])
+
+            st.caption(
+                "Classification status: "
+                f"{row['classification_status']}"
+            )
+
+        st.write(
+            "**Classified at:**",
+            display_value(
+                row["classified_at"]
+            )
+        )
+
+    # -------------------------------------
+    # PRODUCT AND CAMPAIGN CONTEXT
+    # -------------------------------------
+
+    with st.container(border=True):
+
+        st.subheader("Campaign context")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+
+            st.write(
+                "**Product:**",
+                display_value(
+                    row["product_name"]
+                )
+            )
+
+            st.write(
+                "**Product ID:**",
+                display_value(
+                    row["product_id"]
+                )
+            )
+
+            st.write(
+                "**Active ingredient:**",
+                display_value(
+                    row["active_ingredient"]
+                )
+            )
+
+            st.write(
+                "**Campaign:**",
+                display_value(
+                    row["campaign_name"]
+                )
+            )
+
+            st.write(
+                "**Campaign ID:**",
+                display_value(
+                    row["campaign_id"]
+                )
+            )
+
+        with col2:
+
+            st.write(
+                "**Original post ID:**",
+                display_value(
+                    row["original_post_id"]
+                )
+            )
+
+            st.write(
+                "**Resolved post ID:**",
+                display_value(
+                    row["post_id"]
+                )
+            )
+
+            st.write(
+                "**Platform:**",
+                display_value(
+                    row["platform"]
+                )
+            )
+
+            st.write(
+                "**Post published at:**",
+                display_value(
+                    row["post_published_at"]
+                )
+            )
+
+        if row["unresolved_post"]:
+
+            st.warning(
+                "The original post reference "
+                "could not be resolved. The comment "
+                "has been preserved, but its "
+                "campaign and product cannot "
+                "currently be determined."
+            )
+
+    st.divider()
+
+    # -------------------------------------
+    # FILTERED REVIEW EXPORT
+    # -------------------------------------
+
+    st.subheader("Export review queue")
+
+    export_columns = [
+        "comment_id",
+        "comment_text",
+        "product_id",
+        "product_name",
+        "campaign_id",
+        "campaign_name",
+        "original_post_id",
+        "post_id",
+        "platform",
+        "created_at",
+        "topic",
+        "sentiment",
+        "side_effect_flag",
+        "reason",
+        "classification_status",
+        "classification_valid",
+        "review_reason"
+    ]
+
+    export_data = queue[
+        export_columns
+    ].copy()
+
+    # Do not export stale or invalid labels as
+    # current classification results.
+
+    invalid_mask = (
+        ~export_data["classification_valid"]
+    )
+
+    export_data.loc[
+        invalid_mask,
+        [
+            "topic",
+            "sentiment",
+            "side_effect_flag",
+            "reason"
+        ]
+    ] = None
+
+    export_data["side_effect_flag"] = (
+        export_data["side_effect_flag"]
+        .map({
+            1: "true",
+            0: "false"
+        })
+    )
+
+    csv_content = export_data.to_csv(
+        index=False
+    ).encode("utf-8")
+
+    st.download_button(
+        label="Download filtered review queue",
+        data=csv_content,
+        file_name="human_review_queue.csv",
+        mime="text/csv"
+    )
+
+    st.caption(
+        f"Export {len(queue):,} matching review records. "
+        "This is a supplementary review file, "
+        "not the required classification deliverable."
+    )
+
+    st.caption(
+        "This interface supports manual assessment. "
+        "Review decisions are not currently "
+        "persisted in the database."
     )
 
 
