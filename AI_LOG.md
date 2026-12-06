@@ -215,3 +215,50 @@ Repeated exports and custom output location tests produced identical SHA-256 has
 The complete four-phase delivery pipeline was verified successfully with zero additional Gemini or openFDA API requests.
 
 No new confirmed AI implementation mistake was identified during this milestone. Existing limitations are documented rather than presented as resolved defects.
+
+## Milestone 5 — Dashboard Development
+
+### AI mistake: Deprecated Streamlit parameters
+
+The initial AI-generated dashboard used `use_container_width=True` for Streamlit components.
+
+When executed using the installed Streamlit version, the application worked but produced deprecation warnings.
+
+The warning recommended replacing the deprecated parameter with `width="stretch"`.
+
+Correction:
+
+- Replaced deprecated parameters with the supported width argument.
+- Continued testing dashboard functionality using the installed Streamlit version.
+
+Lesson learned:
+
+AI-generated framework code may rely on older API conventions. Terminal warnings and actual runtime behaviour should be checked instead of assuming generated code uses the latest supported syntax.
+
+### AI-assisted architecture decision
+
+The dashboard was implemented using Streamlit, Pandas and Plotly instead of introducing a separate JavaScript frontend and REST API.
+
+This decision reduced implementation complexity and enabled direct read-only access to the existing SQLite database.
+
+Database queries and aggregation were separated into dashboard_data.py to keep presentation logic independent of data-processing logic.
+
+### Safety and data-quality considerations
+
+The dashboard preserves comments with unresolved relationships and excludes outdated or invalid classifications from current sentiment statistics.
+
+Possible side-effect signals remain visible for human assessment.
+
+Expired FDA results are not presented as current report counts.
+
+Supplementary review exports include spreadsheet formula-injection mitigation, although this is not a universal guarantee across spreadsheet applications.
+
+### Verification
+
+All 18 dashboard data-access test scenarios passed.
+
+The complete regression suite passed 110 numbered test scenarios across ten verification scripts.
+
+Automated tests verified filtering, aggregation, review queue completeness, FDA freshness handling and database integrity.
+
+Manual browser verification was used during frontend development. Automated browser testing and persistent reviewer decisions remain possible future improvements.

@@ -743,3 +743,139 @@ The exporter loads all classification rows into memory, which is appropriate for
 The generated output directory is excluded from Git. The required classification CSV must be explicitly included in the final submission.
 
 The automated tests verify preservation of existing output after validation failures. Operating-system write failures and locked output files have not been independently simulated.
+
+## Interactive Dashboard
+
+The application includes a Streamlit dashboard designed for campaign analysis, product safety monitoring and human assessment of flagged customer feedback.
+
+### Starting the dashboard
+
+After processing the supplied deliveries, start the application:
+
+```bash
+python -m streamlit run dashboard.py
+```
+
+Open http://127.0.0.1:8501 in a web browser.
+
+The dashboard is configured to run locally, and Streamlit usage telemetry is disabled.
+
+### Dashboard pages
+
+#### Overview
+
+Provides a consolidated view of the dataset:
+
+- Total comments and classification coverage.
+- Overall sentiment distribution.
+- Comment topic distribution.
+- Possible side-effect signals.
+- Comments requiring human review.
+- Missing post references and blank comments.
+- FDA enrichment freshness.
+- Download of current validated classifications.
+
+#### Campaigns
+
+Provides campaign-level sentiment analysis with:
+
+- Product, campaign and platform filters.
+- Positive and negative sentiment percentages.
+- Stacked sentiment charts.
+- Percentage and absolute comment-count display modes.
+- Detailed campaign summary tables.
+
+Sentiment percentages are calculated using valid classifications only.
+
+Comments without resolved campaign relationships remain visible under the Unknown category.
+
+#### Product safety
+
+Provides product-level safety monitoring with:
+
+- Counts of comments flagged for possible side effects.
+- Flagged-comment percentages.
+- FDA ingredient-matching report counts.
+- Product filtering.
+- FDA query and retrieval metadata.
+- Cache freshness indicators.
+- Explicit handling of missing, failed and outdated FDA enrichment.
+
+Campaign safety signals and FDA report counts describe different populations and reporting methodologies. They must not be interpreted as comparable adverse-reaction rates or evidence of causality.
+
+#### Human review
+
+Provides a searchable review queue containing:
+
+- Possible side-effect signals.
+- Unresolved post references.
+- Missing, failed or outdated classifications.
+- Original German and English comment text.
+- AI classification explanations.
+- Associated product, campaign, post and platform information.
+- Filtered review queue CSV download.
+
+Review categories may overlap. Each comment appears only once in the complete review queue.
+
+The interface supports manual assessment but does not currently persist reviewer decisions.
+
+### Dashboard architecture
+
+The dashboard separates data access from presentation:
+
+| File                   | Responsibility                                                    |
+| ---------------------- | ----------------------------------------------------------------- |
+| dashboard.py           | Streamlit interface, navigation, charts and user interaction      |
+| dashboard_data.py      | Read-only database queries, validation, filtering and aggregation |
+| assets/dashboard.css   | Dashboard visual styling                                          |
+| .streamlit/config.toml | Local server configuration and application theme                  |
+| verify_dashboard.py    | Dashboard data validation and regression tests                    |
+
+The dashboard reads a consistent SQLite snapshot and does not directly invoke Gemini or openFDA.
+
+Refreshing the dashboard or changing filters does not consume external API quota.
+
+### Production dashboard statistics
+
+| Metric                          | Result |
+| ------------------------------- | -----: |
+| Products                        |      3 |
+| Campaigns                       |     10 |
+| Posts                           |     86 |
+| Unique comments                 |  3,464 |
+| Valid classifications           |  3,464 |
+| Positive sentiment              |  1,366 |
+| Neutral sentiment               |  1,269 |
+| Negative sentiment              |    829 |
+| Possible side effects           |    234 |
+| Comments requiring human review |    261 |
+| Unresolved post references      |     29 |
+| Blank comments                  |     20 |
+
+The reported counts describe the supplied assignment dataset.
+
+### Testing
+
+Run dashboard verification:
+
+```bash
+python verify_dashboard.py
+```
+
+All 18 dashboard test scenarios passed.
+
+The complete project regression suite passed 110 numbered test scenarios across ten verification scripts.
+
+The dashboard tests verify database counts, classification validity, filtering, campaign aggregation, product safety aggregation, FDA freshness handling, review queue completeness, search functionality and database integrity.
+
+### Limitations and future improvements
+
+- Automated dashboard tests cover data-access and aggregation logic rather than browser interactions.
+- The current implementation loads the dataset into memory.
+- Reviewer decisions are not persisted.
+- Campaign and product filters use display names, which are unique in the supplied dataset.
+- Some custom CSS selectors depend on Streamlit's internal component structure.
+- FDA enrichment must be refreshed through the processing pipeline or standalone FDA utility.
+- AI-generated safety signals require human assessment and are not confirmed medical adverse reactions.
+
+Future improvements could include persistent review workflows, reviewer audit trails, pagination for larger datasets, browser-level automated testing and authentication for multi-user deployment.
