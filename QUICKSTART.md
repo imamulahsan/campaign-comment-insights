@@ -40,7 +40,7 @@ python -m pip install -r requirements.txt
 
 ## 3. Demo Mode — Recommended for Initial Review
 
-The submission package includes a processed SQLite database named `campaigns.db` and the required classification CSV in `output/classifications.csv`.
+The submission package includes a processed SQLite database named `campaigns.db` and the required classification CSV in `output/classified_comments.csv`.
 
 No Gemini API key is required to inspect the existing results.
 
@@ -154,7 +154,7 @@ Additional verification commands and implementation details are available in `RE
 - `README.md` — Architecture, setup, implementation and limitations.
 - `AI_LOG.md` — AI assistance, mistakes, corrections and development decisions.
 - `campaigns.db` — Processed demonstration database.
-- `output/classifications.csv` — Required classification deliverable.
+- `output/classified_comments.csv` — Required classification deliverable.
 - Python source files, SQL schema, classification prompts and verification scripts.
 
 ## Important Interpretation Note

@@ -132,7 +132,7 @@ def verify():
             output_path = (
                 Path(directory)
                 / "output"
-                / "classifications.csv"
+                / "classified_comments.csv"
             )
 
             # TEST 1: Valid export rows

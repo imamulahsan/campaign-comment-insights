@@ -103,7 +103,7 @@ Open <http://127.0.0.1:8501>. The dashboard reads `campaigns.db` without modifyi
 
 ### 5. Locate the required output
 
-The complete five-column deliverable is `output/classifications.csv`. Generate it independently with `python run_export.py` and verify it with `python inspect_export.py`.
+The complete five-column deliverable is `output/classified_comments.csv`. Generate it independently with `python run_export.py` and verify it with `python inspect_export.py`.
 
 The generated database and output directory are currently ignored by Git. A reviewer-ready database and the required CSV must be explicitly included in the submission or regenerated using the instructions above. Their final packaging has not yet been verified.
 
@@ -135,7 +135,7 @@ campaign-comment-insights/
 ├── .streamlit/
 │   └── config.toml
 ├── output/
-│   └── classifications.csv    # generated
+│   └── classified_comments.csv    # generated
 ├── campaigns.db               # generated SQLite database
 ├── .env.example
 ├── .gitignore
@@ -188,7 +188,7 @@ flowchart TD
     E <--> G
     E <--> I[openFDA API]
     G --> F
-    F --> J[classifications.csv]
+    F --> J[classified_comments.csv]
     G --> K[dashboard_data.py]
     K --> L[dashboard.py / Streamlit]
 ```
@@ -695,7 +695,7 @@ The application generates a complete CSV containing the current classification o
 
 The default output location is:
 
-`output/classifications.csv`
+`output/classified_comments.csv`
 
 ### Output format
 
@@ -764,7 +764,7 @@ python run_export.py
 Specify a custom output location:
 
 ```bash
-python run_export.py --output output/custom_classifications.csv
+python run_export.py --output output/custom_classified_comments.csv
 ```
 
 Verify the production CSV:

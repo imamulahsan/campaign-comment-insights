@@ -526,7 +526,7 @@ def render_overview(data):
         st.download_button(
             label="Download classifications CSV",
             data=csv_content,
-            file_name="classifications.csv",
+            file_name="classified_comments.csv",
             mime="text/csv"
         )
 

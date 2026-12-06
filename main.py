@@ -201,7 +201,7 @@ def main():
 
             output_path = (
                 DEFAULT_OUTPUT_PATH.parent
-                / f"{args.db.stem}_classifications.csv"
+                / f"{args.db.stem}_classified_comments.csv"
             )
 
     else:

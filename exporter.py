@@ -13,7 +13,7 @@ from classifier import (
 BASE_DIR = Path(__file__).resolve().parent
 
 DEFAULT_OUTPUT_PATH = (
-    BASE_DIR / "output" / "classifications.csv"
+    BASE_DIR / "output" / "classified_comments.csv"
 )
 
 
