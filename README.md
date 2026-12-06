@@ -248,3 +248,149 @@ Currently, historical version protection applies to comments. Products, campaign
 ## AI assistance
 
 AI assistance was used during development. Details, corrections and verification are documented in `AI_LOG.md`.
+
+## LLM Classification
+
+The application uses Google Gemini 3.1 Flash-Lite to classify German and English campaign comments into six predefined topics, three sentiment categories, and a boolean side-effect flag.
+
+Classification instructions are maintained separately in `prompt.txt` and `batch_instructions.txt`.
+
+### Classification design
+
+- Structured JSON responses enforce the expected output format.
+- Python validation checks allowed labels, required fields and boolean values.
+- Possible adverse reactions take priority over other topics.
+- Blank comments are classified locally without API requests.
+- SHA-256 fingerprints detect edited comments and enable reuse of existing classifications.
+- Failed classifications remain eligible for retry.
+- Comments with possible side effects, unresolved post references or outdated classifications require human review.
+
+### Batch processing and API efficiency
+
+The application processes up to ten nonblank comments per API request. Each batch response is validated against the original comment IDs to detect missing, duplicate or unexpected results.
+
+Requests are paced using a minimum five-second interval between request starts.
+
+The production classification run processed 3,464 unique comments:
+
+| Metric                                 | Result |
+| -------------------------------------- | -----: |
+| Successful LLM classifications         |  3,444 |
+| Locally processed blank comments       |     20 |
+| Application-level API request attempts |    346 |
+| Remaining failed classifications       |      0 |
+| Pending classifications                |      0 |
+
+Compared with one request per nonblank comment, batching reduced the number of application-level API requests by approximately 89.95%.
+
+During the production run, a server error interrupted batch processing. Previously completed classifications were preserved, and restarting the pipeline successfully processed the remaining comments.
+
+Replaying the same delivery after completion required zero additional API requests.
+
+### Running the classification pipeline
+
+Install the dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Copy `.env.example` to `.env` and configure a valid Gemini API key.
+
+For a new database, process the deliveries in order:
+
+```bash
+python main.py data/delivery_1
+python main.py data/delivery_2
+```
+
+For development and testing:
+
+```bash
+python main.py data/delivery_1 --import-only
+python main.py data/delivery_2 --limit 20
+python main.py data/delivery_2 --batch-size 10 --request-interval 5
+```
+
+API credentials and generated SQLite databases are excluded from Git.
+
+### Classification results
+
+The completed dataset contains:
+
+| Topic              | Comments |
+| ------------------ | -------: |
+| effect             |    1,389 |
+| other              |      659 |
+| usage_question     |      471 |
+| price_availability |      438 |
+| spam               |      273 |
+| side_effect        |      234 |
+
+Sentiment distribution:
+
+| Sentiment | Comments |
+| --------- | -------: |
+| positive  |    1,366 |
+| neutral   |    1,269 |
+| negative  |      829 |
+
+A total of 261 unique comments require human review, including 234 possible side-effect comments and 29 unresolved post references. Two comments belong to both groups.
+
+### Classification evaluation
+
+The supplied `labelled_sample.csv` contains 20 reference classifications.
+
+Only comments whose reference text exactly matches the current stored text are evaluated. Two samples, CM002180 and CM001235, were excluded because their text differs from the current database version.
+
+Results for the 18 comparable samples:
+
+| Metric                    |       Result |
+| ------------------------- | -----------: |
+| Topic accuracy            | 100% (18/18) |
+| Sentiment accuracy        | 100% (18/18) |
+| Side-effect flag accuracy | 100% (18/18) |
+| Exact match accuracy      | 100% (18/18) |
+| Side-effect precision     |         100% |
+| Side-effect recall        |         100% |
+| Side-effect F1 score      |         100% |
+| True positives            |            3 |
+| True negatives            |           15 |
+| False positives           |            0 |
+| False negatives           |            0 |
+
+These results are encouraging but are based on a small reference sample and do not establish perfect classification accuracy across the full dataset.
+
+Manual inspection identified potential false-positive side-effect classifications when existing symptoms returned after temporary relief. The conservative classification policy prioritizes avoiding missed adverse reactions over minimizing false alarms.
+
+### Automated verification
+
+The following scripts verify data ingestion, classification validation, incremental processing, batch processing and failure recovery:
+
+```bash
+python verify_import.py
+python verify_classification.py
+python verify_pipeline.py
+python verify_batch.py
+python verify_batch_pipeline.py
+```
+
+All 48 automated test scenarios passed.
+
+The completed production database can be inspected and evaluated without additional API requests:
+
+```bash
+python inspect_results.py
+python evaluate.py
+```
+
+### Limitations and future improvements
+
+- Implement bounded automatic retries with exponential backoff for temporary API failures.
+- Improve API error diagnostics and quota monitoring.
+- Evaluate classification performance using a larger and more representative labelled dataset.
+- Investigate false-positive flags involving returning existing symptoms.
+- Support deliberate reclassification when the model or classification prompt changes.
+- Ensure reporting excludes incomplete and outdated classifications.
+
+LLM-generated side-effect flags are potential safety signals for human review, not medically confirmed adverse reactions.

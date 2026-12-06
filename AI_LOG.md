@@ -53,3 +53,63 @@ Complete database comment snapshots were compared to verify that replaying deliv
 ## Remaining log entries
 
 Further AI mistakes and corrections will be recorded as they occur during the implementation of LLM classification, openFDA integration and the web dashboard.
+
+Milestone 2 — LLM Classification
+
+AI mistake: Non-portable dependency file generation
+
+AI suggestion: Generate requirements.txt using PowerShell output redirection:
+
+python -m pip freeze > requirements.txt
+
+Problem: Git treated the generated requirements file as binary because of its encoding. This reduced portability and prevented normal text-based Git diffs.
+
+Correction: Regenerated the dependency file using explicit UTF-8 encoding:
+
+python -m pip freeze | Out-File -Encoding utf8 requirements.txt
+
+Verified dependency compatibility with python -m pip check and committed the encoding correction.
+
+Lesson learned: AI-generated terminal commands should account for differences between operating systems and shells.
+
+AI design limitation: Individual API requests exceeded practical quota constraints
+
+Initial AI suggestion: Send one comment per Gemini API request.
+
+Problem: The combined dataset contained 3,444 nonblank comments. The configured API quota allowed only 500 requests per day, making individual requests impractical within the assignment timeframe.
+
+Correction: Implemented batch classification with ten comments per request, structured JSON arrays and strict comment-ID validation. Added request pacing and persistent failure recovery.
+
+The completed production run required 346 application-level request attempts, including one failed batch attempt, representing approximately 89.95% fewer requests than individual classification.
+
+Lesson learned: External service constraints should be checked early when designing an application that depends on an API.
+
+AI classification limitation: Returning symptoms interpreted as side effects
+
+Observed model output: Gemini classified comments such as CM000015, describing burning returning after approximately 20 minutes, as possible side effects.
+
+Problem: The comment may describe temporary effectiveness rather than a new adverse reaction. Similar potentially unnecessary flags were observed for returning itching.
+
+Response: Manually inspected the classifications and retained the conservative flags for human review because the assignment prioritizes avoiding missed adverse reactions.
+
+A complete prompt revision and reclassification were not performed. The limitation is documented for future improvement.
+
+Lesson learned: Structurally valid LLM responses can still contain semantic classification errors. Human review and representative evaluation remain necessary.
+
+AI explanation limitation: Unsupported contextual inference
+
+Observed model output: For CM000012, the model described a recommendation based on a television advertisement.
+
+Problem: The original comment stated that the user had seen the product or content on television but did not explicitly identify it as an advertisement.
+
+Response: Identified the unsupported inference during manual review and documented it as a limitation. The original classification was retained.
+
+Lesson learned: LLM-generated explanations should be grounded in the supplied text and should not introduce unnecessary assumptions.
+
+Verification approach
+
+All AI-assisted implementation changes were tested locally. Automated tests used in-memory SQLite databases and mocked API responses.
+
+Real API smoke tests, full dataset processing, interruption recovery, database integrity checks and labelled-sample evaluation were used to verify application behaviour.
+
+The evaluation achieved complete agreement with the reference labels on 18 comparable samples. Two samples were excluded because their reference text differed from the current stored text. The small evaluation sample does not guarantee equivalent performance on the entire dataset.
