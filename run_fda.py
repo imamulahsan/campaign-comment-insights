@@ -9,6 +9,8 @@ from fda_client import (
     enrich_products
 )
 
+from fda_reactions import enrich_product_reactions
+
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -76,7 +78,11 @@ def main():
 
         print(f"Database: {args.db}")
 
-        print("\n--- openFDA enrichment ---")
+        # -----------------------------------------
+        # FDA REPORT COUNTS
+        # -----------------------------------------
+
+        print("\n--- FDA report counts ---")
 
         counts = enrich_products(
             connection,
@@ -84,7 +90,56 @@ def main():
             max_age_days=args.max_age_days
         )
 
-        if counts["failed"] > 0:
+        # -----------------------------------------
+        # FDA REACTION ENRICHMENT
+        # -----------------------------------------
+
+        print("\n--- FDA most-reported reactions ---")
+
+        reaction_counts = enrich_product_reactions(
+            connection,
+            force_refresh=args.force_refresh,
+            max_age_days=args.max_age_days
+        )
+
+        # -----------------------------------------
+        # COMBINED SUMMARY
+        # -----------------------------------------
+
+        total_failed = (
+            counts["failed"]
+            + reaction_counts["failed"]
+        )
+
+        total_requests = (
+            counts["api_requests"]
+            + reaction_counts["api_requests"]
+        )
+
+        total_cached = (
+            counts["cached"]
+            + reaction_counts["cached"]
+        )
+
+        print("\n--- Combined FDA enrichment summary ---")
+
+        print(f"Products: {product_count}")
+
+        print(
+            f"Report-count failures: "
+            f"{counts['failed']}"
+        )
+
+        print(
+            f"Reaction enrichment failures: "
+            f"{reaction_counts['failed']}"
+        )
+
+        print(f"Total failures: {total_failed}")
+        print(f"Total cached results: {total_cached}")
+        print(f"Total API requests: {total_requests}")
+
+        if total_failed > 0:
 
             print(
                 "\nFDA enrichment completed "
