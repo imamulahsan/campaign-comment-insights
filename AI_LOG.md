@@ -220,7 +220,7 @@ Repeated exports and custom output location tests produced identical SHA-256 has
 
 The complete four-phase delivery pipeline was verified successfully with zero additional Gemini or openFDA API requests.
 
-No new confirmed AI implementation mistake was identified during this milestone. Existing limitations are documented rather than presented as resolved defects.
+The filename mismatch was identified during final assignment review and is documented in Milestone 6 below.
 
 ## Milestone 5 — Dashboard Development
 
@@ -275,21 +275,39 @@ Manual browser verification was used during frontend development. Automated brow
 
 ## Milestone 6 — Final Submission Preparation
 
-The implementation and the full regression suite have been verified through Milestone 5. Final submission preparation is the next stage.
+### AI mistake: Incorrect required CSV filename
 
-Planned checks include reviewing tracked files and Git history for secrets, verifying the README and setup instructions, checking installation in a clean environment, preparing the required CSV and a reviewer-ready database snapshot if appropriate, and capturing dashboard screenshots.
+AI-assisted implementation originally generated `output/classifications.csv` rather than the explicitly required `output/classified_comments.csv`.
 
-The generated CSV and database are currently excluded from Git. Their inclusion in the submission must be decided explicitly. No final submission, clean-environment installation or repository-wide security audit is claimed as completed in this log.
+Correction: Updated the exporter, pipeline, dashboard download, tests and documentation. Regenerated the required file, verified all 3,464 rows against SQLite and confirmed identical SHA-256 hashes before deleting the obsolete file. All 13 export tests passed again. Commit `9555407` records the correction.
+
+Lesson learned: Exact deliverable names should be checked directly against the assignment before implementation and again before submission.
+
+### AI mistake: Incomplete openFDA requirement
+
+The initial AI-assisted implementation retrieved total ingredient-matching report counts but omitted the requested most-reported side effects. A total alone does not identify which events are reported.
+
+Correction: Tested the openFDA count parameter `patient.reaction.reactionmeddrapt.exact` for each ingredient, then added two relational tables and an independent `fda_reactions.py` module. Stored ten ranked terms per ingredient (30 rows), validated API results, and implemented atomic snapshot replacement and seven-day caching. Integrated the new functionality into the main pipeline, standalone FDA utility and dashboard without reclassifying comments.
+
+Verification: All three live reaction requests succeeded; replay reused three cached reaction snapshots without requests. Fourteen new mocked reaction scenarios passed, as did the 31 existing FDA tests and 18 existing dashboard tests. The full pipeline replay returned exit code 0 with no external requests and an unchanged CSV hash. The standalone utility reused six cached results with exit code 0. Direct dashboard data loading returned three fresh reaction snapshots and 30 rows. The new browser charts still require final visual confirmation.
+
+Lesson learned: Requirements should be traced to specific outputs and acceptance tests. Reported reaction terms are not confirmed side effects caused by a particular product; the source can include off-label use and ineffective treatment.
+
+### Final preparation and limitations
+
+A preliminary Git credential audit found no tracked `.env` or matching Google API key patterns in inspected history. This does not guarantee absence of all secrets. A separate clean Windows environment installed dependencies, passed dependency checks and ran the earlier demonstration dashboard without an API key. An initial activation mistake caused dependency changes in the global Python environment; testing was repeated in the correctly activated isolated environment. Global dependency conflicts were not repaired as part of this project.
+
+The final reaction-enhanced database and CSV are intended for inclusion in GitHub. Final regression rerun, screenshot refresh, repository inclusion, remote access and submission email remain to be confirmed.
 
 ## Verification Summary by Milestone
 
-| Milestone                           | Numbered test scenarios passed | Cumulative total | Status   |
-| ----------------------------------- | -----------------------------: | ---------------: | -------- |
-| 1 — Data ingestion                  |                              6 |                6 | Verified |
-| 2 — LLM classification and batching |                             42 |               48 | Verified |
-| 3 — openFDA enrichment              |                             31 |               79 | Verified |
-| 4 — CSV export                      |                             13 |               92 | Verified |
-| 5 — Dashboard data layer            |                             18 |              110 | Verified |
-| 6 — Final submission                |                              — |              110 | Verified |
+| Milestone                                         | Numbered test scenarios passed | Cumulative total | Status                                      |
+| ------------------------------------------------- | -----------------------------: | ---------------: | ------------------------------------------- |
+| 1 — Data ingestion                                |                              6 |                6 | Verified                                    |
+| 2 — LLM classification and batching               |                             42 |               48 | Verified                                    |
+| 3 — openFDA enrichment                            |                             31 |               79 | Verified                                    |
+| 4 — CSV export                                    |                             13 |               92 | Verified                                    |
+| 5 — Dashboard data layer                          |                             18 |              110 | Verified                                    |
+| 6 — Reaction extension and submission preparation |                             14 |              124 | Reaction tests verified; submission pending |
 
-All ten verification scripts passed in the full regression run on 6 December 2026. These are numbered test scenarios, some containing multiple assertions. Mocked API tests do not represent real external requests. Passing tests establish the tested software behaviour, not perfect classification accuracy, clinical validity or complete browser coverage.
+All ten original verification scripts passed in the full regression run on 6 December 2026. The additional reaction verification script passed later, bringing the development total to 124 scenarios across eleven scripts. A single final rerun of all eleven scripts after the extension is still pending. These are numbered test scenarios, some containing multiple assertions. Mocked API tests do not represent real external requests. Passing tests establish the tested software behaviour, not perfect classification accuracy, clinical validity or complete browser coverage.

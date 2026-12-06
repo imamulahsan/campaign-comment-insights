@@ -5,16 +5,14 @@ WEFRA LIFE Junior Software Developer Case Study
 ## 1. Requirements
 
 - Python 3.11
-- Internet connection for dependency installation
+- Internet connection for dependency installation and fresh external API requests
 - Gemini API key only for new LLM classifications
 
 SQLite is included with Python. No separate database server is required.
 
 ## 2. Installation
 
-Open a terminal in the project directory.
-
-Create a virtual environment:
+Open a terminal in the project directory and create a virtual environment:
 
 ```bash
 python -m venv .venv
@@ -32,17 +30,18 @@ On Linux or macOS:
 source .venv/bin/activate
 ```
 
-Install the dependencies:
+Install and check the dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
+python -m pip check
 ```
 
 ## 3. Demo Mode — Recommended for Initial Review
 
-The submission package includes a processed SQLite database named `campaigns.db` and the required classification CSV in `output/classified_comments.csv`.
+The intended submission includes a processed SQLite database named `campaigns.db` and the required classification CSV in `output/classified_comments.csv`. Both files should be present in the submitted repository.
 
-No Gemini API key is required to inspect the existing results.
+No Gemini API key is required to inspect existing results.
 
 Start the dashboard:
 
@@ -52,20 +51,16 @@ python -m streamlit run dashboard.py
 
 Open http://127.0.0.1:8501.
 
-The dashboard contains four pages:
-
-| Page           | Purpose                                                             |
-| -------------- | ------------------------------------------------------------------- |
-| Overview       | Dataset statistics, sentiment, topics and classification export     |
-| Campaigns      | Campaign-level sentiment analysis and filtering                     |
-| Product safety | Possible side-effect signals and openFDA ingredient report counts   |
-| Human review   | Searchable review queue with original comments and campaign context |
+| Page           | Purpose                                                                              |
+| -------------- | ------------------------------------------------------------------------------------ |
+| Overview       | Dataset statistics, sentiment, topics and classification export                      |
+| Campaigns      | Campaign-level sentiment analysis and filtering                                      |
+| Product safety | Possible side-effect signals, FDA ingredient report counts and ranked reaction terms |
+| Human review   | Searchable review queue with original comments and campaign context                  |
 
 The dashboard reads SQLite without calling Gemini or openFDA.
 
 ## 4. Included Results
-
-The processed database contains:
 
 | Metric                          | Count |
 | ------------------------------- | ----: |
@@ -77,9 +72,17 @@ The processed database contains:
 | Possible side-effect signals    |   234 |
 | Comments requiring human review |   261 |
 | Unresolved post references      |    29 |
-| FDA enrichment records          |     3 |
+| FDA report-count snapshots      |     3 |
+| FDA reaction snapshots          |     3 |
+| Ranked reaction terms           |    30 |
 
-The FDA enrichment snapshot was retrieved on 6 December 2026. The default cache lifetime is seven days. Expired FDA counts are identified as unavailable in the main dashboard metrics, while stored historical retrieval details remain accessible.
+The FDA enrichment snapshots were retrieved on 6 December 2026; the source dataset reported its last update as 28 October 2026. Report-count and reaction caches are independent, with a default lifetime of seven days. Expired results are not displayed as current data. To refresh missing, failed or expired FDA data without classifying comments, run:
+
+```bash
+python run_fda.py
+```
+
+This requires internet access but no Gemini key. To refresh both FDA datasets regardless of cache age, use `python run_fda.py --force-refresh`.
 
 ## 5. Full Processing Mode
 
@@ -91,25 +94,29 @@ Windows PowerShell:
 Copy-Item .env.example .env
 ```
 
-Configure a valid Gemini API key in `.env`.
+Linux or macOS:
+
+```bash
+cp .env.example .env
+```
+
+Configure a valid Gemini API key in `.env`. Never commit the actual key.
 
 ```dotenv
 GEMINI_API_KEY=your_api_key_here
 GEMINI_MODEL=gemini-3.1-flash-lite
 ```
 
-To preserve the supplied demonstration database, use a separate database for reproduction:
+To preserve the demonstration database, use a separate database for reproduction:
 
 ```bash
 python main.py data/delivery_1 --db reproduction.db
 python main.py data/delivery_2 --db reproduction.db
 ```
 
-The pipeline performs data cleaning, incremental LLM classification, cached FDA enrichment and validated CSV export.
+The pipeline performs data cleaning, incremental LLM classification, cached FDA report-count and reaction enrichment, and validated CSV export. The alternative database uses `output/reproduction_classified_comments.csv` by default.
 
-Reproduction requires external API access and sufficient API quota. Newly generated model classifications and FDA report counts may differ from the supplied snapshot.
-
-The dashboard uses `campaigns.db` by default.
+Reproduction requires external API access and sufficient API quota. Newly generated model classifications and FDA results may differ from the supplied snapshot. The dashboard uses `campaigns.db` by default.
 
 ## 6. Incremental Processing
 
@@ -119,9 +126,7 @@ Process another delivery using:
 python main.py data/delivery_2
 ```
 
-Existing valid classifications are reused when comment texts have not changed. New and edited comments are processed automatically.
-
-Unchanged deliveries with fresh FDA cache entries require no additional external API requests.
+Existing valid classifications are reused when comment texts have not changed. New and edited comments are processed automatically. Unchanged deliveries with fresh FDA cache entries require no additional external API requests.
 
 ## 7. Verification
 
@@ -133,10 +138,11 @@ python inspect_export.py
 python verify_dashboard.py
 ```
 
-Inspect FDA enrichment and cache freshness:
+Inspect report-count enrichment and test reaction enrichment with mocked responses:
 
 ```bash
 python inspect_fda.py
+python verify_fda_reactions.py
 ```
 
 Evaluate the stored classifications against the supplied labelled sample:
@@ -145,9 +151,7 @@ Evaluate the stored classifications against the supplied labelled sample:
 python evaluate.py
 ```
 
-The complete regression suite passed 110 numbered test scenarios during development.
-
-Additional verification commands and implementation details are available in `README.md`.
+The project passed 124 numbered scenarios across eleven verification scripts during development: the original 110-scenario regression run and 14 additional reaction tests. The final combined regression rerun is pending. See `README.md` for the full suite. Production inspection assertions describe the supplied snapshot; newly classified deliveries may produce different results.
 
 ## 8. Deliverables
 
@@ -157,8 +161,10 @@ Additional verification commands and implementation details are available in `RE
 - `output/classified_comments.csv` — Required classification deliverable.
 - Python source files, SQL schema, classification prompts and verification scripts.
 
+Final Git inclusion of the demonstration database and CSV must be checked before submission.
+
 ## Important Interpretation Note
 
 Possible side-effect classifications are AI-generated screening signals that require human assessment.
 
-openFDA ingredient-matching report counts do not establish medical causality, product-specific adverse-reaction incidence or comparative product safety.
+openFDA counts describe reports mentioning an ingredient and their reported reaction terms, not confirmed effects caused by the fictional products. Terms can include off-label use and lack of effectiveness. Reports may contain multiple drugs and reactions. These counts do not establish medical causality, product-specific adverse-reaction incidence or comparative product safety.

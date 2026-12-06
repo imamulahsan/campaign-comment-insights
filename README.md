@@ -2,23 +2,21 @@
 
 A Python application for analysing social media campaign comments for the fictional pharmaceutical company **Halvoria Pharma**. Developed for the WEFRA LIFE Junior Software Developer case study.
 
-The application cleans and imports successive CSV deliveries into SQLite, classifies German and English comments using Google Gemini, enriches products with openFDA ingredient-matching report counts, exports validated classifications and presents the results in an interactive dashboard.
+The application cleans and imports successive CSV deliveries into SQLite, classifies German and English comments using Google Gemini, enriches products with openFDA ingredient-matching report counts and ranked reaction terms, exports validated classifications and presents the results in an interactive dashboard.
 
 **Safety priority:** possible adverse reactions are conservatively flagged for human assessment. Neither AI-generated flags nor FDA report counts establish medical causality.
 
 ## Project status
 
-| Milestone | Scope                          | Status                               | Numbered test scenarios passed |
-| --------- | ------------------------------ | ------------------------------------ | -----------------------------: |
-| 1         | Data ingestion and SQLite      | Implemented and verified             |                              6 |
-| 2         | Incremental LLM classification | Implemented and verified             |                             42 |
-| 3         | openFDA enrichment             | Implemented and verified             |                             31 |
-| 4         | Validated CSV export           | Implemented and verified             |                             13 |
-| 5         | Interactive dashboard          | Implemented; data-layer tests passed |                             18 |
-| 6         | Final submission preparation   | In progress                          |                              — |
-| **Total** | **Ten verification scripts**   |                                      |                        **110** |
-
-## Quick start
+| Milestone | Scope                           | Status                               | Numbered test scenarios passed |
+| --------- | ------------------------------- | ------------------------------------ | -----------------------------: |
+| 1         | Data ingestion and SQLite       | Implemented and verified             |                              6 |
+| 2         | Incremental LLM classification  | Implemented and verified             |                             42 |
+| 3         | openFDA enrichment              | Implemented and verified             |                             45 |
+| 4         | Validated CSV export            | Implemented and verified             |                             13 |
+| 5         | Interactive dashboard           | Implemented; data-layer tests passed |                             18 |
+| 6         | Final submission preparation    | In progress                          |                              — |
+| **Total** | **Eleven verification scripts** |                                      |                        **124** |
 
 ## Dashboard Preview
 
@@ -44,6 +42,8 @@ the supplied processed dataset.
 
 For installation and demonstration instructions,
 see [QUICKSTART.md](QUICKSTART.md).
+
+## Quick start
 
 ### Requirements
 
@@ -99,13 +99,13 @@ To process a subsequent delivery, pass its folder to `main.py`. Replaying an unc
 python -m streamlit run dashboard.py
 ```
 
-Open <http://127.0.0.1:8501>. The dashboard reads `campaigns.db` without modifying it or calling external APIs. If a populated database is supplied separately for review, place it in the repository root before launching the dashboard; no Gemini key is needed merely to view stored results. FDA counts may be shown as unavailable if the stored cache has expired.
+Open <http://127.0.0.1:8501>. The dashboard reads `campaigns.db` without modifying it or calling external APIs. With the prepared demonstration database in the repository root, no Gemini key is needed merely to view stored results. FDA counts and reaction charts may be unavailable if their respective caches have expired. See QUICKSTART.md for demo and reproduction instructions.
 
 ### 5. Locate the required output
 
 The complete five-column deliverable is `output/classified_comments.csv`. Generate it independently with `python run_export.py` and verify it with `python inspect_export.py`.
 
-The generated database and output directory are currently ignored by Git. A reviewer-ready database and the required CSV must be explicitly included in the submission or regenerated using the instructions above. Their final packaging has not yet been verified.
+The submission is intended to include the processed `campaigns.db` and `output/classified_comments.csv` so reviewers can inspect results without credentials. Final Git inclusion and remote access must be verified before sending the repository link.
 
 ## Technology stack
 
@@ -147,12 +147,14 @@ campaign-comment-insights/
 ├── prompt.txt
 ├── batch_instructions.txt
 ├── fda_client.py
+├── fda_reactions.py
 ├── exporter.py
 ├── dashboard.py
 ├── dashboard_data.py
 ├── run_fda.py
 ├── run_export.py
 ├── test_fda_api.py            # exploratory live API test
+├── test_fda_reactions.py      # exploratory live reaction query
 ├── inspect_results.py
 ├── inspect_fda.py
 ├── inspect_export.py
@@ -165,8 +167,11 @@ campaign-comment-insights/
 ├── verify_fda_schema.py
 ├── verify_fda_client.py
 ├── verify_fda_persistence.py
+├── verify_fda_reactions.py
 ├── verify_export.py
 ├── verify_dashboard.py
+├── screenshots/              # dashboard previews
+├── QUICKSTART.md
 ├── README.md
 └── AI_LOG.md
 ```
@@ -181,12 +186,15 @@ flowchart TD
     B --> C[importer.py]
     B --> D[classifier.py]
     B --> E[fda_client.py]
+    B --> R[fda_reactions.py]
     B --> F[exporter.py]
     C --> G[(SQLite)]
     D <--> G
     D <--> H[Gemini API]
     E <--> G
     E <--> I[openFDA API]
+    R <--> G
+    R <--> I
     G --> F
     F --> J[classified_comments.csv]
     G --> K[dashboard_data.py]
@@ -206,6 +214,8 @@ erDiagram
     POSTS o|--o{ COMMENTS : receives
     COMMENTS ||--o| CLASSIFICATIONS : has
     PRODUCTS ||--o| FDA_ENRICHMENT : has
+    PRODUCTS ||--o| FDA_REACTION_ENRICHMENT : has
+    FDA_REACTION_ENRICHMENT ||--o{ FDA_REACTIONS : contains
 
     PRODUCTS {
         TEXT product_id PK
@@ -270,6 +280,24 @@ erDiagram
         TEXT fetched_at
         TEXT status
         TEXT error_message
+    }
+    FDA_REACTION_ENRICHMENT {
+        TEXT product_id PK, FK
+        TEXT active_ingredient
+        TEXT normalized_ingredient
+        TEXT search_query
+        TEXT count_field
+        INTEGER reaction_limit
+        TEXT source_last_updated
+        TEXT fetched_at
+        TEXT status
+        TEXT error_message
+    }
+    FDA_REACTIONS {
+        TEXT product_id PK, FK
+        TEXT reaction_term PK
+        INTEGER reaction_count
+        INTEGER reaction_rank
     }
 ```
 
@@ -415,7 +443,7 @@ python main.py data/delivery_2 --limit 20
 python main.py data/delivery_2 --batch-size 10 --request-interval 5
 ```
 
-API credentials and generated SQLite databases are excluded from Git.
+API credentials and local test/backup databases must remain excluded from Git. Only the intended demonstration database is to be included in the submission.
 
 ### Classification results
 
@@ -500,7 +528,7 @@ LLM-generated side-effect flags are potential safety signals for human review, n
 
 ## Milestone 3 — openFDA enrichment
 
-The application enriches pharmaceutical products with adverse-event report counts retrieved from the public openFDA drug event API.
+The application enriches pharmaceutical products with adverse-event report counts and the ten most-reported reaction terms per active ingredient, retrieved from the public openFDA drug event API.
 
 Endpoint:
 
@@ -534,6 +562,18 @@ The request uses `limit=1` to avoid downloading unnecessary report records. The 
 
 `response["meta"]["results"]["total"]`
 
+A second query uses the same ingredient search with these additional parameters:
+
+```python
+params = {
+    "search": search_query,
+    "count": "patient.reaction.reactionmeddrapt.exact",
+    "limit": 10
+}
+```
+
+The `results` array contains reaction `term` and `count` values. The application validates the response, rejects duplicate terms and invalid counts, and ranks terms by descending count, with alphabetical tie-breaking. Ten terms were selected because the assignment does not specify a ranking length. Terms are preserved even when they describe off-label use or lack of effectiveness rather than physiological symptoms.
+
 No API key is required for the implemented workload.
 
 ### Database persistence
@@ -553,9 +593,11 @@ The product ID is both a primary key and a foreign key referencing the products 
 
 SQLite UPSERT operations update existing enrichment records without creating duplicates.
 
+The additional `fda_reaction_enrichment` table stores a separate current snapshot per product, including original and normalized ingredient, search query, count field, reaction limit, source update date, retrieval time, status and error details. Its child table `fda_reactions` stores reaction terms, counts and ranks. A composite primary key prevents duplicate terms per product, and a unique constraint prevents duplicate rank positions. Snapshot metadata and child rows are replaced atomically in one transaction.
+
 ### Caching and incremental enrichment
 
-The default cache lifetime is seven days.
+The default cache lifetime is seven days. Total report counts and reaction snapshots have independent caches. Reaction cache reuse additionally checks the count field, requested limit and stored rank sequence.
 
 Existing enrichment results are reused when:
 
@@ -598,7 +640,17 @@ The following counts were retrieved on 6 December 2026. The FDA dataset reported
 
 These values are a recorded snapshot. The application retrieves and stores counts dynamically rather than hardcoding them.
 
-The initial production enrichment required three API requests. An immediate replay reused all three cached records and required zero additional requests.
+The initial report-count enrichment required three API requests. The subsequent reaction enrichment required another three API requests and stored 30 reaction rows across three snapshots. Immediate replay reused all six cached results and required zero additional requests. Exploratory requests are not included in these production enrichment counts.
+
+Example top three reaction terms from the retrieved snapshot:
+
+| Product        | Rank 1                 | Rank 2                    | Rank 3                    |
+| -------------- | ---------------------- | ------------------------- | ------------------------- |
+| Calmeryn Night | OFF LABEL USE (33,774) | FATIGUE (32,719)          | DRUG INEFFECTIVE (29,687) |
+| Gastrelle      | FATIGUE (32,124)       | DRUG INEFFECTIVE (31,953) | PAIN (28,764)             |
+| Dermolyx       | OFF LABEL USE (13,803) | DRUG INEFFECTIVE (13,277) | FATIGUE (11,965)          |
+
+All ten terms per ingredient are stored and available in the Product safety page when the reaction cache is valid.
 
 ### Running FDA enrichment
 
@@ -638,7 +690,9 @@ Force an independent refresh:
 python run_fda.py --force-refresh
 ```
 
-Inspect persisted FDA data:
+Both the pipeline and standalone utility refresh report counts and reaction rankings. A recorded failure in either module contributes to the nonzero exit status.
+
+Inspect persisted FDA report counts (this existing inspection script checks report-count snapshots):
 
 ```bash
 python inspect_fda.py
@@ -656,13 +710,13 @@ python verify_fda_client.py
 python verify_fda_persistence.py
 ```
 
-All 31 FDA-related automated test scenarios passed.
+All 31 original FDA-related automated test scenarios passed again after the extension. The additional `python verify_fda_reactions.py` passed 14 scenarios covering retrieval, ranking, caching, response validation, persistence, transaction rollback and failure handling (45 FDA scenarios in total).
 
-Together with the 48 existing import and classification scenarios, all 79 automated test scenarios passed.
+The original 79 cumulative scenarios through Milestone 3 were supplemented by 14 reaction scenarios during final preparation.
 
 Production integration checks confirmed:
 
-- Three valid FDA enrichment records.
+- Three valid FDA report-count records and three reaction snapshots containing 30 ranked terms.
 - All 3,464 comments and classifications preserved.
 - Zero pending classifications.
 - Zero foreign-key violations.
@@ -671,7 +725,7 @@ Production integration checks confirmed:
 
 ### Interpretation and limitations
 
-FDA report counts represent records matching an active ingredient, not confirmed adverse reactions caused by the fictional campaign products.
+FDA report counts represent records matching an active ingredient, not confirmed adverse reactions caused by the fictional campaign products. Reaction counts are reported terms within matching records; one record may contain multiple drugs and multiple reactions. Terms such as OFF LABEL USE and DRUG INEFFECTIVE are not necessarily physiological side effects. Counts are not incidence rates and must not be summed to infer a unique report total.
 
 The searches are not restricted by country, reporting period, dosage, administration route or drug involvement role. Reports may contain multiple medications, and harmonized ingredient fields may be incomplete.
 
@@ -835,7 +889,7 @@ All 13 automated export test scenarios passed, covering:
 - Empty database handling.
 - Database integrity.
 
-The project has passed 92 automated test scenarios across data ingestion, classification, FDA enrichment and CSV export.
+Before the reaction extension, the project passed 92 automated test scenarios across data ingestion, classification, FDA enrichment and CSV export.
 
 Production integration tests confirmed that replaying an unchanged delivery with fresh FDA cache entries requires zero Gemini requests and zero openFDA requests while generating an identical classification CSV.
 
@@ -843,7 +897,7 @@ Production integration tests confirmed that replaying an unchanged delivery with
 
 The exporter loads all classification rows into memory, which is appropriate for the supplied dataset but could be replaced with a streaming implementation for significantly larger datasets.
 
-The generated output directory is excluded from Git. The required classification CSV must be explicitly included in the final submission.
+The required `output/classified_comments.csv` must be explicitly included in the final submission; other generated outputs should remain excluded.
 
 The automated tests verify preservation of existing output after validation failures. Operating-system write failures and locked output files have not been independently simulated.
 
@@ -899,6 +953,8 @@ Provides product-level safety monitoring with:
 - Counts of comments flagged for possible side effects.
 - Flagged-comment percentages.
 - FDA ingredient-matching report counts.
+- Ranked charts of up to ten reported reaction terms per ingredient alongside campaign signals.
+- Independent reaction-cache validation and retrieval metadata.
 - Product filtering.
 - FDA query and retrieval metadata.
 - Cache freshness indicators.
@@ -954,6 +1010,9 @@ Refreshing the dashboard or changing filters does not consume external API quota
 | Comments requiring human review |    261 |
 | Unresolved post references      |     29 |
 | Blank comments                  |     20 |
+| FDA report-count snapshots      |      3 |
+| FDA reaction snapshots          |      3 |
+| Stored reaction terms           |     30 |
 
 The reported counts describe the supplied assignment dataset.
 
@@ -967,7 +1026,7 @@ python verify_dashboard.py
 
 All 18 dashboard test scenarios passed.
 
-The complete project regression suite passed 110 numbered test scenarios across ten verification scripts.
+The project has passed 124 numbered scenarios across eleven verification scripts during development (the original full 110-scenario regression run plus 14 new reaction tests). The original 18 dashboard tests passed again after reaction integration. Direct data loading confirmed three fresh reaction snapshots and 30 rows. The Streamlit server started; final browser verification of the new charts is still to be confirmed.
 
 The dashboard tests verify database counts, classification validity, filtering, campaign aggregation, product safety aggregation, FDA freshness handling, review queue completeness, search functionality and database integrity.
 
@@ -985,19 +1044,15 @@ Future improvements could include persistent review workflows, reviewer audit tr
 
 ## Milestone 6 — Final submission preparation
 
-The application implementation and numbered regression scenarios have been verified. Final delivery checks remain in progress:
+The core assignment features are implemented. A preliminary credential audit found no tracked `.env` or matching Google API key patterns in the inspected Git history. A separate clean Windows virtual environment successfully installed the pinned dependencies, passed `pip check`, loaded the original demonstration database without a Gemini key and started Streamlit. Those clean-environment checks preceded the reaction extension.
 
-- Audit Git-tracked files and history for credentials and unnecessary local artifacts.
-- Confirm the required classification CSV and decide how to provide the populated SQLite database for reviewers.
-- Verify installation in a clean Python environment using the pinned dependencies.
-- Capture current dashboard screenshots and confirm all four pages and downloads.
-- Verify final submission requirements and package the deliverables.
+Final assignment review identified two omissions: the CSV filename did not match the brief, and openFDA enrichment initially retrieved totals rather than ranked reaction terms. Both are corrected. The renamed CSV was verified row by row and had an identical SHA-256 hash to the old file. The extended pipeline replay completed with exit code 0, zero Gemini/FDA calls and an unchanged CSV hash. The standalone FDA utility reused six cached snapshots with exit code 0.
 
-Do not treat these items as completed until they have been checked. The production database should be preserved rather than deleted or needlessly reclassified.
+Before submission, rerun the eleven verification scripts, confirm the new reaction charts in the browser, refresh the Product safety screenshot, verify the final database and CSV are included, repeat the credential audit, and push the complete Git history to GitHub. Verify reviewer access and email the repository link. Final remote packaging and access are not yet confirmed.
 
 ## Complete verification suite
 
-Run the following scripts from the repository root in the configured environment. The first nine scripts use in-memory databases and mocked external calls where applicable; dashboard verification reads the populated local database. No live API requests are needed for this regression suite.
+Run the following scripts from the repository root in the configured environment. The first ten scripts in the table use in-memory databases and mocked external calls where applicable; dashboard verification reads the populated local database. No live API requests are needed for this regression suite.
 
 | Script                      | Numbered scenarios passed |
 | --------------------------- | ------------------------: |
@@ -1009,9 +1064,10 @@ Run the following scripts from the repository root in the configured environment
 | `verify_fda_schema.py`      |                         8 |
 | `verify_fda_client.py`      |                        13 |
 | `verify_fda_persistence.py` |                        10 |
+| `verify_fda_reactions.py`   |                        14 |
 | `verify_export.py`          |                        13 |
 | `verify_dashboard.py`       |                        18 |
-| **Total**                   |                   **110** |
+| **Total**                   |                   **124** |
 
 PowerShell example (stops on the first failure):
 
@@ -1019,7 +1075,7 @@ PowerShell example (stops on the first failure):
 $tests = @(
     "verify_import.py", "verify_classification.py", "verify_pipeline.py",
     "verify_batch.py", "verify_batch_pipeline.py", "verify_fda_schema.py",
-    "verify_fda_client.py", "verify_fda_persistence.py", "verify_export.py",
+    "verify_fda_client.py", "verify_fda_persistence.py", "verify_fda_reactions.py", "verify_export.py",
     "verify_dashboard.py"
 )
 foreach ($test in $tests) {
@@ -1037,7 +1093,7 @@ python inspect_export.py
 python evaluate.py
 ```
 
-The production inspection scripts and dashboard verification contain assertions specific to the supplied dataset and its recorded classifications. A fresh LLM run can produce different labels and counts; FDA data also changes over time. `inspect_fda.py` expects fresh cache entries. These checks are snapshot verification, not general acceptance criteria for future deliveries. The 110 numbered scenarios do not establish perfect model accuracy, complete browser coverage or exhaustive pipeline failure-path coverage.
+The production inspection scripts and dashboard verification contain assertions specific to the supplied dataset and its recorded classifications. A fresh LLM run can produce different labels and counts; FDA data also changes over time. `inspect_fda.py` expects fresh cache entries. These checks are snapshot verification, not general acceptance criteria for future deliveries. The 124 numbered scenarios do not establish perfect model accuracy, complete browser coverage or exhaustive pipeline failure-path coverage.
 
 ## AI assistance
 
