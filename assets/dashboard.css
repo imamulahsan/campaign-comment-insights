@@ -1,0 +1,182 @@
+
+/* =========================================
+   HALVORIA PHARMA DASHBOARD
+   ========================================= */
+
+:root {
+    --brand-primary: #176B87;
+    --brand-dark: #15394C;
+    --brand-muted: #64748B;
+    --surface: #FFFFFF;
+    --background: #F8FAFC;
+    --border: #E2E8F0;
+}
+
+/* Main application */
+
+.stApp {
+    background-color: var(--background);
+}
+
+.block-container {
+    max-width: 1500px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+/* Headings */
+
+h1 {
+    color: var(--brand-dark);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+}
+
+h2, h3 {
+    color: var(--brand-dark);
+    font-weight: 650;
+    letter-spacing: -0.015em;
+}
+
+/* Sidebar */
+
+[data-testid="stSidebar"] {
+    background-color: #F1F5F9;
+    border-right: 1px solid var(--border);
+}
+
+[data-testid="stSidebar"] h1 {
+    font-size: 1.6rem;
+}
+
+[data-testid="stSidebar"] [role="radiogroup"] {
+    gap: 0.4rem;
+}
+
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.5rem;
+}
+
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {
+    background-color: #E2E8F0;
+}
+
+/* Metric cards */
+
+[data-testid="stMetric"] {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--brand-primary);
+    border-radius: 12px;
+    padding: 16px 18px;
+    min-height: 120px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+[data-testid="stMetricLabel"] {
+    color: var(--brand-muted);
+}
+
+[data-testid="stMetricValue"] {
+    color: var(--brand-dark);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Charts */
+
+[data-testid="stPlotlyChart"] {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    overflow: hidden;
+}
+
+/* Tables */
+
+[data-testid="stDataFrame"] {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+/* Bordered content containers */
+
+[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 12px;
+}
+
+/* Buttons */
+
+.stButton button,
+.stDownloadButton button {
+    border-radius: 8px;
+    font-weight: 600;
+    transition: background-color 0.15s ease;
+}
+
+/* Expandable sections */
+
+[data-testid="stExpander"] {
+    background-color: var(--surface);
+    border-radius: 10px;
+}
+
+/* Horizontal separators */
+
+hr {
+    border-color: var(--border);
+}
+
+/* Application branding */
+
+.halvoria-brand {
+    background: linear-gradient(
+        135deg,
+        #15394C,
+        #176B87
+    );
+    color: white;
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.halvoria-brand-name {
+    font-size: 1.35rem;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+}
+
+.halvoria-brand-caption {
+    font-size: 0.75rem;
+    color: #D7E9F0;
+    margin-top: 5px;
+}
+
+/* Footer */
+
+.dashboard-footer {
+    color: var(--brand-muted);
+    font-size: 0.8rem;
+    text-align: center;
+    padding: 24px 0 8px 0;
+    border-top: 1px solid var(--border);
+    margin-top: 32px;
+}
+
+/* Smaller screens */
+
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    [data-testid="stMetric"] {
+        padding: 12px;
+        min-height: 100px;
+    }
+}

@@ -1,5 +1,6 @@
-
 import sqlite3
+
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -55,6 +56,27 @@ SENTIMENT_ORDER = [
 # SHARED COMPONENTS
 # -----------------------------------------
 
+def load_styles():
+    """Load the application stylesheet."""
+
+    css_path = (
+        Path(__file__).resolve().parent
+        / "assets"
+        / "dashboard.css"
+    )
+
+    if css_path.is_file():
+
+        css = css_path.read_text(
+            encoding="utf-8"
+        )
+
+        st.markdown(
+            f"<style>{css}</style>",
+            unsafe_allow_html=True
+        )
+
+
 def format_number(value):
     """Format integer values for display."""
 
@@ -70,14 +92,45 @@ def format_percentage(value, total):
     return f"{value / total * 100:.1f}%"
 
 
+def protect_spreadsheet_cell(value):
+    """Reduce formula-injection risk in review exports."""
+
+    if isinstance(value, str):
+
+        stripped = value.lstrip()
+
+        if (
+            stripped.startswith(
+                ("=", "+", "-", "@")
+            )
+            or value.startswith(
+                ("\t", "\r", "\n")
+            )
+        ):
+
+            return "'" + value
+
+    return value
+
+
 def render_sidebar(data):
     """Render application navigation and database status."""
 
     with st.sidebar:
 
-        st.title("Halvoria Pharma")
-
-        st.caption("Campaign Comment Insights")
+        st.markdown(
+            """
+    <div class="halvoria-brand">
+        <div class="halvoria-brand-name">
+            HALVORIA
+        </div>
+        <div class="halvoria-brand-caption">
+            PHARMA | CAMPAIGN INTELLIGENCE
+        </div>
+    </div>
+    """,
+            unsafe_allow_html=True
+        )
 
         st.divider()
 
@@ -489,7 +542,7 @@ def render_overview(data):
 
 
 # -----------------------------------------
-# REMAINING PAGE PLACEHOLDERS
+# CAMPAIGN, PRODUCT SAFETY AND HUMAN REVIEW PAGES
 # -----------------------------------------
 
 
@@ -909,6 +962,12 @@ def render_product_safety(data):
     col4.metric(
         "Fresh FDA records",
         f"{fresh_fda}/{len(products)}"
+    )
+
+    st.caption(
+        "The metrics above describe the complete dataset. "
+        "The product filter below applies to the "
+        "charts, summary table and FDA details."
     )
 
     st.divider()
@@ -1765,6 +1824,13 @@ def render_human_review(data):
         })
     )
 
+    # Protect supplementary CSV text cells from spreadsheet formulas.
+    # Apply to all columns so string dtype differences do not bypass it.
+    for column in export_data.columns:
+        export_data[column] = export_data[column].map(
+            protect_spreadsheet_cell
+        )
+
     csv_content = export_data.to_csv(
         index=False
     ).encode("utf-8")
@@ -1789,11 +1855,31 @@ def render_human_review(data):
     )
 
 
+def render_footer():
+    """Render the shared application footer."""
+
+    st.markdown(
+        """
+        <div class="dashboard-footer">
+            Halvoria Pharma |
+            Campaign Comment Insights<br>
+            Internal analytics prototype |
+            AI-assisted screening |
+            Human assessment required
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+
 # -----------------------------------------
 # MAIN APPLICATION
 # -----------------------------------------
 
+
 def main():
+
+    load_styles()
 
     try:
 
@@ -1833,6 +1919,8 @@ def main():
     elif page == "Human review":
 
         render_human_review(data)
+
+    render_footer()
 
 
 if __name__ == "__main__":
