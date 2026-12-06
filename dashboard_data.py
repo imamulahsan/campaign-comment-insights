@@ -336,3 +336,203 @@ def load_dashboard_data(db_path=DB_PATH):
     finally:
 
         connection.close()
+
+
+def filter_comments(
+    comments,
+    products=None,
+    campaigns=None,
+    platforms=None
+):
+    """Filter comments using selected display labels."""
+
+    filtered = comments.copy()
+
+    if products is not None:
+
+        filtered = filtered.loc[
+            filtered["product_name"].isin(products)
+        ]
+
+    if campaigns is not None:
+
+        filtered = filtered.loc[
+            filtered["campaign_name"].isin(campaigns)
+        ]
+
+    if platforms is not None:
+
+        filtered = filtered.loc[
+            filtered["platform"].isin(platforms)
+        ]
+
+    return filtered.copy()
+
+
+def get_campaign_sentiment(comments):
+    """Calculate sentiment statistics by campaign."""
+
+    valid = comments.loc[
+        comments["classification_valid"]
+    ].copy()
+
+    sentiment_columns = [
+        "positive",
+        "neutral",
+        "negative"
+    ]
+
+    counts = pd.crosstab(
+        valid["campaign_name"],
+        valid["sentiment"]
+    ).reindex(
+        columns=sentiment_columns,
+        fill_value=0
+    )
+
+    # Include campaigns with comments but no
+    # currently valid classifications.
+
+    campaign_names = sorted(
+        comments["campaign_name"].unique()
+    )
+
+    counts = counts.reindex(
+        campaign_names,
+        fill_value=0
+    )
+
+    summary = counts.reset_index()
+
+    summary["classified_comments"] = (
+        summary[sentiment_columns].sum(axis=1)
+    )
+
+    total_counts = (
+        comments.groupby("campaign_name")
+        .size()
+    )
+
+    summary["total_comments"] = (
+        summary["campaign_name"]
+        .map(total_counts)
+        .fillna(0)
+        .astype(int)
+    )
+
+    denominators = (
+        summary["classified_comments"]
+        .replace(0, float("nan"))
+    )
+
+    for sentiment in sentiment_columns:
+
+        summary[f"{sentiment}_pct"] = (
+            summary[sentiment]
+            .div(denominators)
+            .mul(100)
+        )
+
+    side_effect_counts = (
+        comments.groupby("campaign_name")
+        ["possible_side_effect"]
+        .sum()
+    )
+
+    summary["possible_side_effects"] = (
+        summary["campaign_name"]
+        .map(side_effect_counts)
+        .fillna(0)
+        .astype(int)
+    )
+
+    summary["pending_or_invalid"] = (
+        summary["total_comments"]
+        - summary["classified_comments"]
+    )
+
+    return summary.sort_values(
+        "total_comments",
+        ascending=False
+    ).reset_index(drop=True)
+
+
+def get_product_safety_summary(comments, products):
+    """Combine campaign safety signals and FDA enrichment."""
+
+    comment_summary = (
+        comments.groupby(
+            "product_name",
+            as_index=False
+        )
+        .agg(
+            total_comments=(
+                "comment_id", "count"
+            ),
+            classified_comments=(
+                "classification_valid", "sum"
+            ),
+            possible_side_effects=(
+                "possible_side_effect", "sum"
+            ),
+            requires_review=(
+                "requires_review", "sum"
+            )
+        )
+    )
+
+    # Outer join preserves products without comments
+    # and comments with unresolved product references.
+
+    summary = products.merge(
+        comment_summary,
+        on="product_name",
+        how="outer"
+    )
+
+    count_columns = [
+        "total_comments",
+        "classified_comments",
+        "possible_side_effects",
+        "requires_review"
+    ]
+
+    for column in count_columns:
+
+        summary[column] = (
+            summary[column]
+            .fillna(0)
+            .astype(int)
+        )
+
+    summary["signal_percentage"] = (
+        summary["possible_side_effects"]
+        .div(
+            summary["classified_comments"]
+            .replace(0, float("nan"))
+        )
+        .mul(100)
+    )
+
+    summary["fda_status"] = (
+        summary["fda_status"]
+        .fillna("not_applicable")
+    )
+
+    summary["fda_cache_valid"] = (
+        summary["fda_cache_valid"].eq(True)
+    )
+
+    # Missing, failed or outdated FDA records must
+    # not appear as current report counts.
+
+    summary["display_fda_count"] = (
+        summary["report_count"].where(
+            summary["fda_cache_valid"]
+        )
+    )
+
+    return summary.sort_values(
+        "possible_side_effects",
+        ascending=False
+    ).reset_index(drop=True)

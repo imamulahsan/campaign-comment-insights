@@ -7,7 +7,10 @@ import streamlit as st
 
 from dashboard_data import (
     DB_PATH,
-    load_dashboard_data
+    load_dashboard_data,
+    filter_comments,
+    get_campaign_sentiment,
+    get_product_safety_summary
 )
 
 
@@ -488,23 +491,775 @@ def render_overview(data):
 # REMAINING PAGE PLACEHOLDERS
 # -----------------------------------------
 
+
 def render_campaigns(data):
+    """Render campaign-level sentiment analytics."""
+
+    comments = data["comments"]
 
     st.title("Campaign performance")
 
-    st.info(
-        "Campaign-level sentiment analysis "
-        "will be implemented in Step 5.6."
+    st.caption(
+        "Compare customer sentiment and feedback "
+        "across marketing campaigns."
+    )
+
+    # -------------------------------------
+    # INTERACTIVE FILTERS
+    # -------------------------------------
+
+    st.subheader("Filters")
+
+    col1, col2, col3 = st.columns(3)
+
+    product_options = sorted(
+        comments["product_name"].unique()
+    )
+
+    with col1:
+
+        selected_products = st.multiselect(
+            "Products",
+            options=product_options,
+            placeholder="All products",
+            key="campaign_products"
+        )
+
+    product_filtered = filter_comments(
+        comments,
+        products=selected_products or None
+    )
+
+    campaign_options = sorted(
+        product_filtered["campaign_name"].unique()
+    )
+
+    with col2:
+
+        selected_campaigns = st.multiselect(
+            "Campaigns",
+            options=campaign_options,
+            placeholder="All campaigns",
+            key="campaign_names"
+        )
+
+    campaign_filtered = filter_comments(
+        product_filtered,
+        campaigns=selected_campaigns or None
+    )
+
+    platform_options = sorted(
+        campaign_filtered["platform"].unique()
+    )
+
+    with col3:
+
+        selected_platforms = st.multiselect(
+            "Platforms",
+            options=platform_options,
+            placeholder="All platforms",
+            key="campaign_platforms"
+        )
+
+    filtered = filter_comments(
+        campaign_filtered,
+        platforms=selected_platforms or None
+    )
+
+    st.caption(
+        f"Showing {len(filtered):,} of "
+        f"{len(comments):,} comments."
+    )
+
+    if filtered.empty:
+
+        st.warning(
+            "No comments match the selected filters."
+        )
+
+        return
+
+    valid = filtered.loc[
+        filtered["classification_valid"]
+    ]
+
+    total = len(filtered)
+
+    valid_count = len(valid)
+
+    positive = int(
+        valid["sentiment"].eq("positive").sum()
+    )
+
+    negative = int(
+        valid["sentiment"].eq("negative").sum()
+    )
+
+    campaign_count = int(
+        filtered["campaign_id"].nunique()
+    )
+
+    # -------------------------------------
+    # CAMPAIGN METRICS
+    # -------------------------------------
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Total comments",
+        format_number(total)
+    )
+
+    col2.metric(
+        "Identified campaigns",
+        format_number(campaign_count)
+    )
+
+    col3.metric(
+        "Positive sentiment",
+        format_percentage(
+            positive,
+            valid_count
+        )
+    )
+
+    col4.metric(
+        "Negative sentiment",
+        format_percentage(
+            negative,
+            valid_count
+        )
+    )
+
+    st.caption(
+        "Sentiment percentages are calculated "
+        "from valid classifications only."
+    )
+
+    if total > valid_count:
+
+        st.warning(
+            f"{total - valid_count:,} comments "
+            "have pending or invalid classifications."
+        )
+
+    st.divider()
+
+    # -------------------------------------
+    # CAMPAIGN SENTIMENT CHART
+    # -------------------------------------
+
+    st.subheader("Sentiment by campaign")
+
+    summary = get_campaign_sentiment(
+        filtered
+    )
+
+    display_mode = st.radio(
+        "Chart display",
+        ["Percentage", "Comment count"],
+        horizontal=True,
+        key="campaign_chart_mode"
+    )
+
+    chart_data = summary.melt(
+        id_vars=[
+            "campaign_name",
+            "classified_comments"
+        ],
+        value_vars=[
+            "positive",
+            "neutral",
+            "negative"
+        ],
+        var_name="sentiment",
+        value_name="comments"
+    )
+
+    chart_data["percentage"] = (
+        chart_data["comments"]
+        .div(
+            chart_data["classified_comments"]
+            .replace(0, float("nan"))
+        )
+        .mul(100)
+    )
+
+    chart_data["sentiment"] = (
+        chart_data["sentiment"]
+        .str.capitalize()
+    )
+
+    if valid.empty:
+
+        st.info(
+            "No valid classifications are available "
+            "for the selected filters."
+        )
+
+    else:
+
+        if display_mode == "Percentage":
+
+            x_column = "percentage"
+
+            x_title = "Sentiment share (%)"
+
+        else:
+
+            x_column = "comments"
+
+            x_title = "Number of comments"
+
+        fig = px.bar(
+            chart_data,
+            x=x_column,
+            y="campaign_name",
+            color="sentiment",
+            orientation="h",
+            barmode="stack",
+            color_discrete_map=SENTIMENT_COLORS,
+            category_orders={
+                "sentiment": SENTIMENT_ORDER,
+                "campaign_name": (
+                    summary["campaign_name"].tolist()
+                )
+            },
+            hover_data={
+                "comments": True,
+                "percentage": ":.1f",
+                "classified_comments": True
+            },
+            labels={
+                "campaign_name": "Campaign",
+                "sentiment": "Sentiment",
+                "comments": "Comments",
+                "percentage": "Share (%)",
+                "classified_comments":
+                    "Classified comments"
+            }
+        )
+
+        fig.update_layout(
+            height=max(
+                350,
+                90 + len(summary) * 40
+            ),
+            margin=dict(
+                l=10, r=20, t=10, b=20
+            ),
+            xaxis_title=x_title,
+            yaxis_title="",
+            yaxis=dict(
+                autorange="reversed"
+            ),
+            legend_title_text="",
+            legend=dict(
+                orientation="h",
+                x=0,
+                y=1.08
+            )
+        )
+
+        if display_mode == "Percentage":
+
+            fig.update_xaxes(
+                range=[0, 100],
+                ticksuffix="%"
+            )
+
+        st.plotly_chart(
+            fig,
+            width="stretch"
+        )
+
+    st.divider()
+
+    # -------------------------------------
+    # CAMPAIGN SUMMARY TABLE
+    # -------------------------------------
+
+    st.subheader("Campaign summary")
+
+    table = summary[
+        [
+            "campaign_name",
+            "total_comments",
+            "classified_comments",
+            "positive",
+            "neutral",
+            "negative",
+            "positive_pct",
+            "possible_side_effects",
+            "pending_or_invalid"
+        ]
+    ].copy()
+
+    table = table.rename(
+        columns={
+            "campaign_name": "Campaign",
+            "total_comments": "Comments",
+            "classified_comments": "Classified",
+            "positive": "Positive",
+            "neutral": "Neutral",
+            "negative": "Negative",
+            "positive_pct": "Positive %",
+            "possible_side_effects":
+                "Safety signals",
+            "pending_or_invalid":
+                "Pending / invalid"
+        }
+    )
+
+    st.dataframe(
+        table,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Positive %":
+                st.column_config.NumberColumn(
+                    format="%.1f%%"
+                )
+        }
+    )
+
+    # -------------------------------------
+    # DATA QUALITY NOTICE
+    # -------------------------------------
+
+    unresolved = int(
+        filtered["unresolved_post"].sum()
+    )
+
+    if unresolved > 0:
+
+        st.info(
+            f"{unresolved:,} comments have unresolved "
+            "post references and are shown under "
+            "the Unknown campaign category."
+        )
+
+    st.caption(
+        "Comment sentiment describes observed "
+        "customer feedback. It does not establish "
+        "campaign effectiveness or causal impact."
     )
 
 
 def render_product_safety(data):
+    """Display campaign safety signals and FDA context."""
 
-    st.title("Product safety")
+    comments = data["comments"]
+    products = data["products"]
+
+    st.title("Product safety monitoring")
+
+    st.caption(
+        "Explore possible side-effect signals from "
+        "campaign comments alongside external FDA "
+        "ingredient report counts."
+    )
+
+    summary = get_product_safety_summary(
+        comments,
+        products
+    )
+
+    # -------------------------------------
+    # SAFETY METRICS
+    # -------------------------------------
+
+    total_signals = int(
+        comments["possible_side_effect"].sum()
+    )
+
+    unknown_signals = int(
+        comments.loc[
+            comments["product_id"].isna(),
+            "possible_side_effect"
+        ].sum()
+    )
+
+    identified_signals = (
+        total_signals - unknown_signals
+    )
+
+    fresh_fda = int(
+        products["fda_cache_valid"].sum()
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Possible side effects",
+        format_number(total_signals)
+    )
+
+    col2.metric(
+        "Identified product signals",
+        format_number(identified_signals)
+    )
+
+    col3.metric(
+        "Unknown product signals",
+        format_number(unknown_signals)
+    )
+
+    col4.metric(
+        "Fresh FDA records",
+        f"{fresh_fda}/{len(products)}"
+    )
+
+    st.divider()
+
+    # -------------------------------------
+    # PRODUCT FILTER
+    # -------------------------------------
+
+    selected_products = st.multiselect(
+        "Filter products",
+        options=summary["product_name"].tolist(),
+        placeholder="All products",
+        key="safety_products"
+    )
+
+    filtered = summary.copy()
+
+    if selected_products:
+
+        filtered = filtered.loc[
+            filtered["product_name"]
+            .isin(selected_products)
+        ]
+
+    if filtered.empty:
+
+        st.info("No products available.")
+
+        return
+
+    # -------------------------------------
+    # CAMPAIGN SAFETY CHART
+    # -------------------------------------
+
+    st.subheader("Campaign side-effect signals")
+
+    chart_mode = st.radio(
+        "Display",
+        [
+            "Comment count",
+            "Percentage of classified comments"
+        ],
+        horizontal=True,
+        key="safety_chart_mode"
+    )
+
+    if chart_mode == "Comment count":
+
+        x_column = "possible_side_effects"
+        x_title = "Flagged comments"
+        text_format = "%{x:,}"
+
+    else:
+
+        x_column = "signal_percentage"
+        x_title = "Flagged classified comments (%)"
+        text_format = "%{x:.1f}%"
+
+    chart_data = filtered.sort_values(
+        x_column,
+        ascending=True
+    )
+
+    fig = px.bar(
+        chart_data,
+        x=x_column,
+        y="product_name",
+        orientation="h",
+        color_discrete_sequence=["#D97706"],
+        hover_data={
+            "total_comments": True,
+            "classified_comments": True,
+            "possible_side_effects": True,
+            "signal_percentage": ":.1f"
+        },
+        labels={
+            "product_name": "Product",
+            "total_comments": "Total comments",
+            "classified_comments":
+                "Classified comments",
+            "possible_side_effects":
+                "Possible side effects",
+            "signal_percentage":
+                "Flagged comments (%)"
+        }
+    )
+
+    fig.update_traces(
+        texttemplate=text_format,
+        textposition="outside",
+        cliponaxis=False
+    )
+
+    fig.update_layout(
+        height=320,
+        margin=dict(
+            l=10, r=55, t=10, b=20
+        ),
+        xaxis_title=x_title,
+        yaxis_title=""
+    )
+
+    st.plotly_chart(
+        fig,
+        width="stretch"
+    )
+
+    st.caption(
+        "Percentages describe the share of classified "
+        "campaign comments flagged by the model. "
+        "They are not adverse-reaction incidence rates."
+    )
+
+    st.divider()
+
+    # -------------------------------------
+    # PRODUCT SAFETY SUMMARY TABLE
+    # -------------------------------------
+
+    st.subheader("Product safety summary")
+
+    table = filtered[
+        [
+            "product_name",
+            "total_comments",
+            "classified_comments",
+            "possible_side_effects",
+            "signal_percentage",
+            "requires_review",
+            "display_fda_count"
+        ]
+    ].copy()
+
+    table = table.rename(
+        columns={
+            "product_name": "Product",
+            "total_comments": "Comments",
+            "classified_comments": "Classified",
+            "possible_side_effects": "Safety signals",
+            "signal_percentage": "Flagged comments %",
+            "requires_review": "Requires review",
+            "display_fda_count": "FDA reports"
+        }
+    )
+
+    st.dataframe(
+        table,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Flagged comments %":
+                st.column_config.NumberColumn(
+                    format="%.1f%%"
+                ),
+            "FDA reports":
+                st.column_config.NumberColumn(
+                    format="%d"
+                )
+        }
+    )
+
+    st.caption(
+        "Missing FDA values indicate unavailable, "
+        "outdated or not applicable enrichment."
+    )
+
+    st.divider()
+
+    # -------------------------------------
+    # INDIVIDUAL PRODUCT FDA DETAILS
+    # -------------------------------------
+
+    st.subheader("External FDA context")
+
+    for _, row in filtered.iterrows():
+
+        with st.container(border=True):
+
+            st.subheader(row["product_name"])
+
+            if pd.isna(row["product_id"]):
+
+                st.metric(
+                    "Campaign safety signals",
+                    format_number(
+                        row["possible_side_effects"]
+                    )
+                )
+
+                st.warning(
+                    "These comments could not be linked "
+                    "to a known product. FDA enrichment "
+                    "is not applicable."
+                )
+
+                continue
+
+            st.caption(
+                f"Active ingredient: "
+                f"{row['active_ingredient']}"
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Campaign comments",
+                format_number(
+                    row["total_comments"]
+                )
+            )
+
+            col2.metric(
+                "Possible side effects",
+                format_number(
+                    row["possible_side_effects"]
+                )
+            )
+
+            fda_count = row["display_fda_count"]
+
+            if pd.notna(fda_count):
+
+                col3.metric(
+                    "FDA ingredient reports",
+                    format_number(fda_count)
+                )
+
+            else:
+
+                col3.metric(
+                    "FDA ingredient reports",
+                    "Unavailable"
+                )
+
+            status = row["fda_status"]
+
+            if status == "failed":
+
+                error = row["fda_error"]
+
+                st.error(
+                    f"FDA retrieval failed: "
+                    f"{error}"
+                )
+
+            elif status == "missing":
+
+                st.warning(
+                    "No FDA enrichment has been "
+                    "retrieved for this product."
+                )
+
+            elif not row["fda_cache_valid"]:
+
+                st.warning(
+                    "FDA enrichment is outdated or "
+                    "does not match the current ingredient."
+                )
+
+            elif status == "no_results":
+
+                st.info(
+                    "The FDA query returned "
+                    "no matching reports."
+                )
+
+            else:
+
+                st.success(
+                    "FDA enrichment available — "
+                    "cache is fresh."
+                )
+
+            with st.expander(
+                "FDA source and retrieval details"
+            ):
+
+                def display_value(value):
+
+                    if pd.isna(value):
+                        return "Unavailable"
+
+                    return str(value)
+
+                st.write(
+                    "**Normalized ingredient:**",
+                    display_value(
+                        row["normalized_ingredient"]
+                    )
+                )
+
+                st.write(
+                    "**Source last updated:**",
+                    display_value(
+                        row["source_last_updated"]
+                    )
+                )
+
+                st.write(
+                    "**Retrieved at (UTC):**",
+                    display_value(
+                        row["fetched_at"]
+                    )
+                )
+
+                st.write(
+                    "**Stored report count:**",
+                    display_value(
+                        row["report_count"]
+                    )
+                )
+
+                st.write(
+                    "**Retrieval status:**",
+                    status
+                )
+
+                st.code(
+                    display_value(
+                        row["search_query"]
+                    ),
+                    language="text"
+                )
+
+                st.markdown(
+                    "[openFDA drug adverse-event API]"
+                    "(https://open.fda.gov/apis/drug/event/)"
+                )
+
+    # -------------------------------------
+    # INTERPRETATION AND LIMITATIONS
+    # -------------------------------------
+
+    st.divider()
+
+    st.subheader("Interpretation and limitations")
 
     st.info(
-        "Product-level safety signals and FDA enrichment "
-        "will be implemented in Step 5.7."
+        "Campaign side-effect flags are possible safety "
+        "signals identified by an LLM and require human "
+        "assessment. FDA counts represent reports "
+        "matching an active ingredient, not confirmed "
+        "adverse reactions caused by these products. "
+        "The two data sources have different reporting "
+        "populations, time periods and methodologies. "
+        "Their counts must not be interpreted as "
+        "comparable safety rates."
+    )
+
+    st.caption(
+        "FDA searches are not restricted by country, "
+        "dosage, administration route or reporting period."
     )
 
 
