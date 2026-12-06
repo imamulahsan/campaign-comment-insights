@@ -343,11 +343,17 @@ def classify_pending_comments(
     client,
     model,
     prompt,
-    limit=None
+    limit=None,
+    verbose=True
 ):
     """Process comments requiring classification."""
 
+    if limit is not None and limit < 1:
+        raise ValueError("Limit must be greater than zero")
+
     pending_comments = get_pending_comments(connection)
+
+    total_pending = len(pending_comments)
 
     if limit is not None:
         pending_comments = pending_comments[:limit]
@@ -360,7 +366,8 @@ def classify_pending_comments(
         "failed": 0
     }
 
-    print(f"Comments requiring processing: {total}")
+    print(f"Total pending comments: {total_pending}")
+    print(f"Selected for processing: {total}")
 
     for index, comment in enumerate(
         pending_comments,
@@ -376,10 +383,16 @@ def classify_pending_comments(
 
         counts[status] += 1
 
-        print(
-            f"[{index}/{total}] "
-            f"{comment['comment_id']}: {status}"
-        )
+        if verbose and (
+            index == 1
+            or index % 100 == 0
+            or index == total
+            or status == "failed"
+        ):
+            print(
+                f"[{index}/{total}] "
+                f"{comment['comment_id']}: {status}"
+            )
 
         # Stop on failure to avoid repeatedly calling
         # an unavailable API or exhausted quota.
@@ -406,10 +419,12 @@ def classify_pending_comments(
 
     connection.commit()
 
+    remaining = len(get_pending_comments(connection))
+
     print("\n--- Classification summary ---")
     print(f"Successful: {counts['success']}")
     print(f"Blank: {counts['blank']}")
     print(f"Failed: {counts['failed']}")
-    print(f"Not processed: {total - sum(counts.values())}")
+    print(f"Still pending: {remaining}")
 
     return counts
