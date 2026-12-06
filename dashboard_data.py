@@ -17,6 +17,9 @@ from fda_client import (
 )
 
 
+from fda_reactions import is_reaction_cache_valid
+
+
 BASE_DIR = Path(__file__).resolve().parent
 
 DB_PATH = BASE_DIR / "campaigns.db"
@@ -278,6 +281,55 @@ def load_products(connection):
     return products
 
 
+def load_reactions(connection, products):
+    """Load independent reaction snapshots without making external requests."""
+
+    snapshots = pd.read_sql_query("""
+        SELECT product_id, active_ingredient, normalized_ingredient,
+               search_query, count_field, reaction_limit,
+               source_last_updated, fetched_at, status, error_message
+        FROM fda_reaction_enrichment
+        ORDER BY product_id
+    """, connection)
+
+    reactions = pd.read_sql_query("""
+        SELECT product_id, reaction_term, reaction_count, reaction_rank
+        FROM fda_reactions
+        ORDER BY product_id, reaction_rank
+    """, connection)
+
+    # Keep one metadata row for every known product, even before enrichment.
+    snapshots = products[["product_id", "active_ingredient"]].merge(
+        snapshots.rename(columns={"active_ingredient": "stored_ingredient"}),
+        on="product_id", how="left", validate="one_to_one"
+    )
+    snapshots["status"] = snapshots["status"].fillna("missing")
+    validity = []
+
+    for _, row in snapshots.iterrows():
+        try:
+            normalized = normalize_ingredient(row["active_ingredient"])
+            valid = is_reaction_cache_valid(
+                connection, row["product_id"], row["active_ingredient"],
+                normalized, build_search_query(normalized)
+            )
+        except ValueError:
+            valid = False
+        validity.append(valid)
+
+    snapshots["reaction_cache_valid"] = pd.Series(
+        validity, index=snapshots.index, dtype=bool
+    )
+
+    # Only current, successful snapshots contribute to charts.
+    valid_ids = snapshots.loc[
+        snapshots["reaction_cache_valid"] & snapshots["status"].eq("success"),
+        "product_id"
+    ]
+    reactions = reactions.loc[reactions["product_id"].isin(valid_ids)].copy()
+    return snapshots, reactions
+
+
 def load_campaigns(connection):
     """Load campaign metadata, including campaigns without comments."""
 
@@ -319,6 +371,8 @@ def load_dashboard_data(db_path=DB_PATH):
 
         products = load_products(connection)
 
+        reaction_snapshots, reactions = load_reactions(connection, products)
+
         campaigns = load_campaigns(connection)
 
         post_count = connection.execute("""
@@ -329,6 +383,8 @@ def load_dashboard_data(db_path=DB_PATH):
         return {
             "comments": comments,
             "products": products,
+            "reaction_snapshots": reaction_snapshots,
+            "reactions": reactions,
             "campaigns": campaigns,
             "post_count": post_count
         }

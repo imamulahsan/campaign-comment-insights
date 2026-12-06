@@ -451,7 +451,7 @@ def render_overview(data):
     )
 
     col4.metric(
-        "Fresh FDA records",
+        "Fresh FDA report totals",
         f"{fresh_fda}/{len(products)}"
     )
 
@@ -900,6 +900,84 @@ def render_campaigns(data):
     )
 
 
+def render_fda_reactions(data, product_id):
+    """Display current ranked FDA event terms for a single product."""
+
+    st.markdown("**Most-reported openFDA reaction terms**")
+    snapshots = data["reaction_snapshots"]
+    matches = snapshots.loc[snapshots["product_id"].eq(product_id)]
+
+    if matches.empty:
+        st.info("No reaction snapshot is available for this product.")
+        return
+
+    snapshot = matches.iloc[0]
+    status = snapshot["status"]
+
+    if status == "missing":
+        st.info("Reaction enrichment has not been retrieved yet.")
+    elif status == "failed":
+        st.error(f"FDA reaction retrieval failed: {snapshot['error_message']}")
+    elif not snapshot["reaction_cache_valid"]:
+        st.warning(
+            "Reaction data is expired or does not match the current ingredient or query.")
+    elif status == "no_results":
+        st.info("The reaction query returned no matching results.")
+    else:
+        reactions = data["reactions"].loc[
+            data["reactions"]["product_id"].eq(product_id)
+        ].sort_values("reaction_rank").copy()
+
+        if reactions.empty:
+            st.warning("No valid reaction rows are available.")
+        else:
+            st.success("Reaction enrichment available — cache is fresh.")
+            fig = px.bar(
+                reactions, x="reaction_count", y="reaction_term",
+                orientation="h", text="reaction_count",
+                color_discrete_sequence=[PRIMARY_COLOR],
+                category_orders={
+                    "reaction_term": reactions["reaction_term"].tolist()},
+                hover_data={"reaction_rank": True},
+                labels={"reaction_count": "Reported count",
+                        "reaction_term": "Reported event term", "reaction_rank": "Rank"}
+            )
+            fig.update_traces(
+                texttemplate="%{x:,}", textposition="outside", cliponaxis=False)
+            fig.update_layout(
+                height=max(250, 85 + 35 * len(reactions)),
+                margin=dict(l=10, r=75, t=10, b=20),
+                yaxis=dict(autorange="reversed"), yaxis_title="",
+                xaxis_title="Reported count"
+            )
+            st.plotly_chart(fig, width="stretch",
+                            key=f"fda_reactions_{product_id}")
+            st.caption(
+                f"Showing {len(reactions)} ranked event terms. A report may contain multiple "
+                "drugs and events; counts are not additive or confirmed ingredient-specific side effects. "
+                "Terms such as OFF LABEL USE and DRUG INEFFECTIVE are retained as returned by openFDA."
+            )
+
+    if status != "missing":
+        with st.expander("FDA reaction source and retrieval details"):
+            for label, field in (
+                ("Normalized ingredient", "normalized_ingredient"),
+                ("Source last updated", "source_last_updated"),
+                ("Retrieved at (UTC)", "fetched_at"),
+                ("Reaction limit", "reaction_limit"),
+                ("Retrieval status", "status")
+            ):
+                value = snapshot[field]
+                st.write(f"**{label}:**",
+                         "Unavailable" if pd.isna(value) else str(value))
+            st.code(str(snapshot["search_query"]), language="text")
+            st.code(str(snapshot["count_field"]), language="text")
+
+    if not snapshot["reaction_cache_valid"]:
+        st.caption(
+            "Refresh through the pipeline or run python fda_reactions.py. The dashboard never calls openFDA directly.")
+
+
 def render_product_safety(data):
     """Display campaign safety signals and FDA context."""
 
@@ -911,7 +989,7 @@ def render_product_safety(data):
     st.caption(
         "Explore possible side-effect signals from "
         "campaign comments alongside external FDA "
-        "ingredient report counts."
+        "ingredient report counts and ranked reaction terms."
     )
 
     summary = get_product_safety_summary(
@@ -960,7 +1038,7 @@ def render_product_safety(data):
     )
 
     col4.metric(
-        "Fresh FDA records",
+        "Fresh FDA report totals",
         f"{fresh_fda}/{len(products)}"
     )
 
@@ -1142,6 +1220,11 @@ def render_product_safety(data):
 
     st.subheader("External FDA context")
 
+    fresh_reactions = int(data["reaction_snapshots"]
+                          ["reaction_cache_valid"].sum())
+    st.caption(
+        f"Fresh reaction snapshots: {fresh_reactions}/{len(products)} products (complete dataset).")
+
     for _, row in filtered.iterrows():
 
         with st.container(border=True):
@@ -1296,6 +1379,8 @@ def render_product_safety(data):
                     "[openFDA drug adverse-event API]"
                     "(https://open.fda.gov/apis/drug/event/)"
                 )
+
+            render_fda_reactions(data, row["product_id"])
 
     # -------------------------------------
     # INTERPRETATION AND LIMITATIONS
