@@ -1,4 +1,3 @@
-
 import argparse
 import sqlite3
 
@@ -23,6 +22,8 @@ from fda_client import (
     CACHE_MAX_AGE_DAYS,
     enrich_products
 )
+
+from fda_reactions import enrich_product_reactions
 
 from exporter import (
     DEFAULT_OUTPUT_PATH,
@@ -366,13 +367,26 @@ def main():
 
             print("\n--- Phase 3: FDA enrichment ---")
 
+            print("\n--- FDA report counts ---")
+
             fda_counts = enrich_products(
                 connection,
                 force_refresh=args.refresh_fda,
                 max_age_days=args.fda_max_age_days
             )
 
-            fda_failed = fda_counts["failed"]
+            print("\n--- FDA most-reported reactions ---")
+
+            reaction_counts = enrich_product_reactions(
+                connection,
+                force_refresh=args.refresh_fda,
+                max_age_days=args.fda_max_age_days
+            )
+
+            fda_failed = (
+                fda_counts["failed"]
+                + reaction_counts["failed"]
+            )
 
         # -----------------------------------------
         # PHASE 4: CSV EXPORT
@@ -470,8 +484,24 @@ def main():
         else:
 
             print(
-                "FDA enrichment failures:",
+                "FDA report-count failures:",
+                fda_counts["failed"]
+            )
+
+            print(
+                "FDA reaction enrichment failures:",
+                reaction_counts["failed"]
+            )
+
+            print(
+                "Total FDA enrichment failures:",
                 fda_failed
+            )
+
+            print(
+                "Total FDA API requests:",
+                fda_counts["api_requests"]
+                + reaction_counts["api_requests"]
             )
 
         print(f"CSV export: {export_status}")
