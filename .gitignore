@@ -1,4 +1,5 @@
-# Python
+
+# Python cache
 __pycache__/
 *.pyc
 
@@ -8,15 +9,22 @@ venv/
 
 # Credentials
 .env
+.streamlit/secrets.toml
 
-# SQLite databases
+# SQLite databases and temporary files
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
 
-# Generated output
-output/
+# Include the final demonstration database
+!/campaigns.db
+
+# Generated outputs
+/output/*
+
+# Include the required submission CSV
+!/output/classified_comments.csv
 
 # IDE settings
 .vscode/
