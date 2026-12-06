@@ -155,3 +155,86 @@ CREATE TABLE IF NOT EXISTS fda_enrichment (
     FOREIGN KEY (product_id)
         REFERENCES products(product_id)
 );
+
+-- Milestone 6: openFDA reaction-level enrichment
+
+CREATE TABLE IF NOT EXISTS fda_reaction_enrichment (
+    product_id TEXT PRIMARY KEY NOT NULL,
+
+    active_ingredient TEXT NOT NULL,
+
+    normalized_ingredient TEXT NOT NULL,
+
+    search_query TEXT NOT NULL,
+
+    count_field TEXT NOT NULL,
+
+    reaction_limit INTEGER NOT NULL
+        CHECK (reaction_limit > 0),
+
+    source_last_updated TEXT,
+
+    fetched_at TEXT NOT NULL,
+
+    status TEXT NOT NULL
+        CHECK (
+            status IN (
+                'success',
+                'no_results',
+                'failed'
+            )
+        ),
+
+    error_message TEXT,
+
+    CHECK (
+        (
+            status = 'success'
+            AND source_last_updated IS NOT NULL
+            AND error_message IS NULL
+        )
+        OR
+        (
+            status = 'no_results'
+            AND error_message IS NULL
+        )
+        OR
+        (
+            status = 'failed'
+            AND error_message IS NOT NULL
+        )
+    ),
+
+    FOREIGN KEY (product_id)
+        REFERENCES products(product_id)
+);
+
+
+-- Most-reported FDA reaction terms
+
+CREATE TABLE IF NOT EXISTS fda_reactions (
+    product_id TEXT NOT NULL,
+
+    reaction_term TEXT NOT NULL
+        CHECK (length(trim(reaction_term)) > 0),
+
+    reaction_count INTEGER NOT NULL
+        CHECK (
+            typeof(reaction_count) = 'integer'
+            AND reaction_count >= 0
+        ),
+
+    reaction_rank INTEGER NOT NULL
+        CHECK (
+            typeof(reaction_rank) = 'integer'
+            AND reaction_rank > 0
+        ),
+
+    PRIMARY KEY (product_id, reaction_term),
+
+    UNIQUE (product_id, reaction_rank),
+
+    FOREIGN KEY (product_id)
+        REFERENCES fda_reaction_enrichment(product_id)
+        ON DELETE CASCADE
+);
