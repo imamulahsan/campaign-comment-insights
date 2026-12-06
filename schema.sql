@@ -99,3 +99,59 @@ CREATE TABLE IF NOT EXISTS classifications (
     FOREIGN KEY (comment_id)
         REFERENCES comments(comment_id)
 );
+
+
+-- Milestone 3: openFDA adverse-event enrichment
+
+CREATE TABLE IF NOT EXISTS fda_enrichment (
+    product_id TEXT PRIMARY KEY NOT NULL,
+
+    active_ingredient TEXT NOT NULL,
+
+    normalized_ingredient TEXT NOT NULL,
+
+    report_count INTEGER
+        CHECK (report_count >= 0),
+
+    search_query TEXT NOT NULL,
+
+    source_last_updated TEXT,
+
+    fetched_at TEXT NOT NULL,
+
+    status TEXT NOT NULL
+        CHECK (
+            status IN (
+                'success',
+                'no_results',
+                'failed'
+            )
+        ),
+
+    error_message TEXT,
+
+    CHECK (
+        (
+            status = 'success'
+            AND report_count IS NOT NULL
+            AND source_last_updated IS NOT NULL
+            AND error_message IS NULL
+        )
+        OR
+        (
+            status = 'no_results'
+            AND report_count IS NOT NULL
+            AND report_count = 0
+            AND error_message IS NULL
+        )
+        OR
+        (
+            status = 'failed'
+            AND report_count IS NULL
+            AND error_message IS NOT NULL
+        )
+    ),
+
+    FOREIGN KEY (product_id)
+        REFERENCES products(product_id)
+);
