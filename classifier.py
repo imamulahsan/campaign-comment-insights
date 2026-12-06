@@ -12,6 +12,7 @@ from google.genai import types
 
 BASE_DIR = Path(__file__).resolve().parent
 PROMPT_PATH = BASE_DIR / "prompt.txt"
+BATCH_PROMPT_PATH = BASE_DIR / "batch_instructions.txt"
 
 ALLOWED_TOPICS = {
     "effect",
@@ -53,6 +54,24 @@ RESPONSE_SCHEMA = {
         "reason"
     ],
     "additionalProperties": False
+}
+
+BATCH_RESPONSE_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "comment_id": {
+                "type": "string"
+            },
+            **RESPONSE_SCHEMA["properties"]
+        },
+        "required": [
+            "comment_id",
+            *RESPONSE_SCHEMA["required"]
+        ],
+        "additionalProperties": False
+    }
 }
 
 
@@ -428,3 +447,116 @@ def classify_pending_comments(
     print(f"Still pending: {remaining}")
 
     return counts
+
+
+def load_batch_prompt():
+    """Combine the classification and batch instructions."""
+
+    return (
+        load_prompt()
+        + "\n\n"
+        + BATCH_PROMPT_PATH.read_text(encoding="utf-8")
+    )
+
+
+def validate_batch_classification(results, comments):
+    """Validate all results and match them by comment ID."""
+
+    if not isinstance(results, list):
+        raise ValueError("Batch response must be a list")
+
+    expected_ids = {
+        comment["comment_id"]
+        for comment in comments
+    }
+
+    if len(expected_ids) != len(comments):
+        raise ValueError("Duplicate input comment IDs")
+
+    validated_results = {}
+
+    for result in results:
+
+        if not isinstance(result, dict):
+            raise ValueError("Invalid batch result")
+
+        comment_id = result.get("comment_id")
+
+        if not isinstance(comment_id, str):
+            raise ValueError("Invalid comment ID")
+
+        if comment_id not in expected_ids:
+            raise ValueError(
+                f"Unexpected comment ID: {comment_id}"
+            )
+
+        if comment_id in validated_results:
+            raise ValueError(
+                f"Duplicate comment ID: {comment_id}"
+            )
+
+        classification = {
+            key: value
+            for key, value in result.items()
+            if key != "comment_id"
+        }
+
+        validated_results[comment_id] = (
+            validate_classification(classification)
+        )
+
+    missing_ids = (
+        expected_ids - validated_results.keys()
+    )
+
+    if missing_ids:
+        raise ValueError(
+            f"Missing comment IDs: {sorted(missing_ids)}"
+        )
+
+    return validated_results
+
+
+def classify_batch(client, model, comments, prompt):
+    """Classify multiple comments in one Gemini request."""
+
+    if not comments:
+        raise ValueError("Batch must not be empty")
+
+    payload = []
+
+    for comment in comments:
+
+        if not comment["comment_text"].strip():
+            raise ValueError(
+                "Blank comments must be handled locally"
+            )
+
+        payload.append({
+            "comment_id": comment["comment_id"],
+            "comment_text": comment["comment_text"]
+        })
+
+    response = client.models.generate_content(
+        model=model,
+        contents=json.dumps(
+            payload,
+            ensure_ascii=False
+        ),
+        config=types.GenerateContentConfig(
+            system_instruction=prompt,
+            response_mime_type="application/json",
+            response_json_schema=BATCH_RESPONSE_SCHEMA,
+            temperature=0
+        )
+    )
+
+    if not response.text:
+        raise ValueError("LLM returned an empty batch")
+
+    results = json.loads(response.text)
+
+    return validate_batch_classification(
+        results,
+        comments
+    )
