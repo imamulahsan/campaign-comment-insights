@@ -169,3 +169,49 @@ The 31 FDA-related automated test scenarios passed.
 All 79 automated test scenarios across the project passed during regression testing.
 
 The complete delivery pipeline was verified against the production database. Replaying an unchanged delivery required zero Gemini requests and zero openFDA requests while preserving all existing classifications and enrichment records.
+
+## Milestone 4 — CSV Export
+
+### AI-assisted design decision: Strict export completeness
+
+The exporter uses a LEFT JOIN from comments to classifications rather than selecting only existing classification records.
+
+This prevents missing classifications from being silently excluded from the final deliverable.
+
+The implementation also compares SHA-256 fingerprints of current comment texts against stored classification fingerprints.
+
+Automated tests verified that missing, failed, outdated and inconsistent classifications prevent final export.
+
+### AI-assisted design decision: Safe file replacement
+
+Instead of writing directly to the final CSV, the exporter first writes a complete temporary file.
+
+The destination file is replaced only after successful writing.
+
+Automated testing confirmed that an existing CSV remains unchanged when classification validation fails.
+
+The remaining limitation is that operating-system write failures and locked files have not been explicitly simulated.
+
+### AI-assisted design decision: Independent export and FDA enrichment
+
+The CSV export does not depend on openFDA results.
+
+A recorded FDA enrichment failure therefore does not prevent exporting otherwise complete and valid classifications.
+
+Incomplete comment classifications, however, prevent a new final CSV from being generated.
+
+The pipeline reports failures and warns when an existing output file may represent an older database snapshot.
+
+### Verification summary
+
+All 13 automated CSV export test scenarios passed.
+
+The production CSV contains 3,464 unique comment IDs, the five required columns and 234 possible side-effect flags.
+
+Every exported row was compared against the current SQLite database.
+
+Repeated exports and custom output location tests produced identical SHA-256 hashes.
+
+The complete four-phase delivery pipeline was verified successfully with zero additional Gemini or openFDA API requests.
+
+No new confirmed AI implementation mistake was identified during this milestone. Existing limitations are documented rather than presented as resolved defects.

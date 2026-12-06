@@ -585,3 +585,161 @@ Current implementation limitations include:
 - Cache freshness reflects retrieval time, not necessarily freshness of the underlying FDA dataset.
 
 Data source: https://open.fda.gov/apis/drug/event/
+
+## CSV Classification Export
+
+The application generates a complete CSV containing the current classification of every unique comment.
+
+The default output location is:
+
+`output/classifications.csv`
+
+### Output format
+
+The CSV contains exactly the five required columns:
+
+| Column           | Description                            |
+| ---------------- | -------------------------------------- |
+| comment_id       | Unique comment identifier              |
+| topic            | Assigned classification topic          |
+| sentiment        | Positive, neutral or negative          |
+| side_effect_flag | Lowercase boolean value: true or false |
+| reason           | Short classification explanation       |
+
+The file uses UTF-8 encoding and deterministic ordering by comment ID.
+
+Python's built-in CSV library handles commas, quotation marks and special characters correctly.
+
+### Export validation
+
+Before generating the CSV, the exporter verifies that:
+
+- Every comment has a completed classification.
+- Stored classification fingerprints match the current comment text.
+- Topic and sentiment values are valid.
+- Side-effect flags contain valid boolean values.
+- Side-effect topics and flags are consistent.
+- Classification reasons are present.
+- No comments are silently excluded.
+
+Blank comments and comments with unresolved post references are included when their classifications are valid.
+
+Missing, failed, outdated or invalid classifications prevent a complete final export.
+
+### Safe file generation
+
+The exporter writes the complete CSV into a temporary file before replacing the destination file.
+
+If validation or file writing fails before replacement, the previous CSV is preserved.
+
+An existing CSV may represent an older database snapshot when processing fails or export is skipped. The pipeline prints an explicit warning in these situations.
+
+### Production export results
+
+| Metric                                               |        Result |
+| ---------------------------------------------------- | ------------: |
+| Exported comments                                    |         3,464 |
+| Unique comment IDs                                   |         3,464 |
+| Required columns                                     |             5 |
+| True side-effect flags                               |           234 |
+| False side-effect flags                              |         3,230 |
+| File size                                            | 300,341 bytes |
+| External API requests required for standalone export |             0 |
+
+Every exported row was verified against the current SQLite database.
+
+Repeated exports of the unchanged dataset produced identical SHA-256 hashes, confirming deterministic CSV content.
+
+### Running the exporter
+
+Generate the CSV independently:
+
+```bash
+python run_export.py
+```
+
+Specify a custom output location:
+
+```bash
+python run_export.py --output output/custom_classifications.csv
+```
+
+Verify the production CSV:
+
+```bash
+python inspect_export.py
+```
+
+### Complete delivery pipeline
+
+CSV generation is automatically included in the main delivery pipeline:
+
+```bash
+python main.py data/delivery_2
+```
+
+For a new database, import and process both deliveries in order:
+
+```bash
+python main.py data/delivery_1
+python main.py data/delivery_2
+```
+
+The pipeline performs four phases:
+
+1. Data ingestion and cleaning.
+2. Incremental LLM classification.
+3. Cached openFDA enrichment.
+4. Validated CSV export.
+
+Optional execution modes:
+
+```bash
+python main.py data/delivery_2 --skip-export
+python main.py data/delivery_2 --skip-fda
+python main.py data/delivery_2 --import-only
+python main.py data/delivery_2 --output output/custom.csv
+```
+
+The import-only option skips classification, FDA enrichment and CSV export.
+
+A failed FDA request does not prevent exporting complete and valid comment classifications because the required CSV does not depend on FDA data. The pipeline still reports the FDA failure through its exit code.
+
+Incomplete classifications prevent final CSV generation.
+
+Alternative database paths use separate default CSV filenames to reduce the risk of overwriting production output.
+
+### Automated verification
+
+Run the export tests:
+
+```bash
+python verify_export.py
+```
+
+All 13 automated export test scenarios passed, covering:
+
+- Complete classification retrieval.
+- Exact CSV column names.
+- Unique IDs and deterministic ordering.
+- Boolean formatting.
+- UTF-8 encoding and CSV escaping.
+- Missing and failed classifications.
+- Outdated classification fingerprints.
+- Inconsistent side-effect values.
+- Safe replacement of existing CSV files.
+- Preservation of existing files after validation failure.
+- Empty database handling.
+- Database integrity.
+
+The project has passed 92 automated test scenarios across data ingestion, classification, FDA enrichment and CSV export.
+
+Production integration tests confirmed that replaying an unchanged delivery with fresh FDA cache entries requires zero Gemini requests and zero openFDA requests while generating an identical classification CSV.
+
+### Limitations
+
+The exporter loads all classification rows into memory, which is appropriate for the supplied dataset but could be replaced with a streaming implementation for significantly larger datasets.
+
+The generated output directory is excluded from Git. The required classification CSV must be explicitly included in the final submission.
+
+The automated tests verify preservation of existing output after validation failures. Operating-system write failures and locked output files have not been independently simulated.
