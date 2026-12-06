@@ -16,9 +16,11 @@ It helped with:
 
 I implemented the project locally, executed the commands, inspected the database results and committed the changes incrementally.
 
-## Corrections and refinements
+## Milestone 1 — Data Ingestion and SQLite
 
-### 1. Timestamp normalization needed additional formats
+### Corrections and refinements
+
+### AI mistake: Timestamp normalization needed additional formats
 
 The initial timestamp normalization function supported only standard year-month-day timestamps with hours and minutes or seconds.
 
@@ -28,7 +30,7 @@ Inspection of the comment data identified additional timestamp representations, 
 
 The function was extended to support these formats. I verified the conversions individually in PowerShell before importing the comments.
 
-### 2. Campaign budget required special number handling
+### Data-quality refinement: Campaign budget required special number handling
 
 The initial database design used a REAL column for campaign budgets.
 
@@ -42,7 +44,7 @@ I verified that the function returned 25000.0 and checked the stored C04 campaig
 
 This interpretation remains a documented assumption.
 
-## Verification
+### Verification
 
 AI-generated implementation suggestions were checked through local execution, SQL queries and automated tests.
 
@@ -50,29 +52,31 @@ The import pipeline successfully processed both deliveries, including repeated i
 
 Complete database comment snapshots were compared to verify that replaying deliveries did not revert edited comments.
 
-## Remaining log entries
+Six numbered import tests passed. Delivery 1 contained 3,030 unique comments; Delivery 2 added 434 new comments and updated 30 existing comment texts. The final database contains 3,464 unique comments, including 29 with unresolved post references. Replays preserved the latest comment versions.
 
-Further AI mistakes and corrections will be recorded as they occur during the implementation of LLM classification, openFDA integration and the web dashboard.
+## Milestone 2 — LLM Classification
 
-Milestone 2 — LLM Classification
-
-AI mistake: Non-portable dependency file generation
+### AI mistake: Non-portable dependency file generation
 
 AI suggestion: Generate requirements.txt using PowerShell output redirection:
 
+```powershell
 python -m pip freeze > requirements.txt
+```
 
 Problem: Git treated the generated requirements file as binary because of its encoding. This reduced portability and prevented normal text-based Git diffs.
 
 Correction: Regenerated the dependency file using explicit UTF-8 encoding:
 
+```powershell
 python -m pip freeze | Out-File -Encoding utf8 requirements.txt
+```
 
-Verified dependency compatibility with python -m pip check and committed the encoding correction.
+Verified dependency compatibility with `python -m pip check` and committed the encoding correction.
 
 Lesson learned: AI-generated terminal commands should account for differences between operating systems and shells.
 
-AI design limitation: Individual API requests exceeded practical quota constraints
+### AI design limitation: Individual API requests exceeded practical quota constraints
 
 Initial AI suggestion: Send one comment per Gemini API request.
 
@@ -84,7 +88,7 @@ The completed production run required 346 application-level request attempts, in
 
 Lesson learned: External service constraints should be checked early when designing an application that depends on an API.
 
-AI classification limitation: Returning symptoms interpreted as side effects
+### AI classification limitation: Returning symptoms interpreted as side effects
 
 Observed model output: Gemini classified comments such as CM000015, describing burning returning after approximately 20 minutes, as possible side effects.
 
@@ -96,7 +100,7 @@ A complete prompt revision and reclassification were not performed. The limitati
 
 Lesson learned: Structurally valid LLM responses can still contain semantic classification errors. Human review and representative evaluation remain necessary.
 
-AI explanation limitation: Unsupported contextual inference
+### AI explanation limitation: Unsupported contextual inference
 
 Observed model output: For CM000012, the model described a recommendation based on a television advertisement.
 
@@ -106,13 +110,15 @@ Response: Identified the unsupported inference during manual review and document
 
 Lesson learned: LLM-generated explanations should be grounded in the supplied text and should not introduce unnecessary assumptions.
 
-Verification approach
+### Verification approach
 
 All AI-assisted implementation changes were tested locally. Automated tests used in-memory SQLite databases and mocked API responses.
 
 Real API smoke tests, full dataset processing, interruption recovery, database integrity checks and labelled-sample evaluation were used to verify application behaviour.
 
 The evaluation achieved complete agreement with the reference labels on 18 comparable samples. Two samples were excluded because their reference text differed from the current stored text. The small evaluation sample does not guarantee equivalent performance on the entire dataset.
+
+The 42 classification-related numbered test scenarios passed, bringing the cumulative total to 48. The production database contains 3,444 successful LLM classifications and 20 locally classified blank comments. The 346 request attempts refer to the actual production processing run, not the simulated sequential-delivery tests. The quota reduction is measured against 3,444 individual requests.
 
 ## Milestone 3 — openFDA API Enrichment
 
@@ -235,6 +241,10 @@ Lesson learned:
 
 AI-generated framework code may rely on older API conventions. Terminal warnings and actual runtime behaviour should be checked instead of assuming generated code uses the latest supported syntax.
 
+### Integration correction: Duplicate dashboard execution and unused export protection
+
+During integration of the styling changes, inspection of the supplied dashboard source identified a duplicated application execution block and a spreadsheet protection function that was defined but not applied to the review export. A replacement file was supplied to remove the duplicate block, apply the protection and clarify the scope of the product filter. These were integration issues identified during AI-assisted development; their precise authorship was not established. The later data-layer regression tests passed, but they do not independently verify browser execution or the CSV mitigation.
+
 ### AI-assisted architecture decision
 
 The dashboard was implemented using Streamlit, Pandas and Plotly instead of introducing a separate JavaScript frontend and REST API.
@@ -262,3 +272,24 @@ The complete regression suite passed 110 numbered test scenarios across ten veri
 Automated tests verified filtering, aggregation, review queue completeness, FDA freshness handling and database integrity.
 
 Manual browser verification was used during frontend development. Automated browser testing and persistent reviewer decisions remain possible future improvements.
+
+## Milestone 6 — Final Submission Preparation
+
+The implementation and the full regression suite have been verified through Milestone 5. Final submission preparation is the next stage.
+
+Planned checks include reviewing tracked files and Git history for secrets, verifying the README and setup instructions, checking installation in a clean environment, preparing the required CSV and a reviewer-ready database snapshot if appropriate, and capturing dashboard screenshots.
+
+The generated CSV and database are currently excluded from Git. Their inclusion in the submission must be decided explicitly. No final submission, clean-environment installation or repository-wide security audit is claimed as completed in this log.
+
+## Verification Summary by Milestone
+
+| Milestone                           | Numbered test scenarios passed | Cumulative total | Status   |
+| ----------------------------------- | -----------------------------: | ---------------: | -------- |
+| 1 — Data ingestion                  |                              6 |                6 | Verified |
+| 2 — LLM classification and batching |                             42 |               48 | Verified |
+| 3 — openFDA enrichment              |                             31 |               79 | Verified |
+| 4 — CSV export                      |                             13 |               92 | Verified |
+| 5 — Dashboard data layer            |                             18 |              110 | Verified |
+| 6 — Final submission                |                              — |              110 | Verified |
+
+All ten verification scripts passed in the full regression run on 6 December 2026. These are numbered test scenarios, some containing multiple assertions. Mocked API tests do not represent real external requests. Passing tests establish the tested software behaviour, not perfect classification accuracy, clinical validity or complete browser coverage.

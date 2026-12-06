@@ -1,103 +1,186 @@
 # Campaign Comment Insights
 
-A reusable data-processing pipeline for analysing social media campaign comments for the fictional pharmaceutical company Halvoria Pharma.
+A Python application for analysing social media campaign comments for the fictional pharmaceutical company **Halvoria Pharma**. Developed for the WEFRA LIFE Junior Software Developer case study.
 
-Developed as part of the WEFRA LIFE Junior Software Developer case study.
+The application cleans and imports successive CSV deliveries into SQLite, classifies German and English comments using Google Gemini, enriches products with openFDA ingredient-matching report counts, exports validated classifications and presents the results in an interactive dashboard.
 
-## Project objective
+**Safety priority:** possible adverse reactions are conservatively flagged for human assessment. Neither AI-generated flags nor FDA report counts establish medical causality.
 
-The application aims to transform messy campaign exports into a structured database, analyse comments using an LLM and provide insights through a web dashboard.
+## Project status
 
-The main priority is identifying comments that may describe possible side effects so they can be reviewed by human experts.
+| Milestone | Scope                          | Status                               | Numbered test scenarios passed |
+| --------- | ------------------------------ | ------------------------------------ | -----------------------------: |
+| 1         | Data ingestion and SQLite      | Implemented and verified             |                              6 |
+| 2         | Incremental LLM classification | Implemented and verified             |                             42 |
+| 3         | openFDA enrichment             | Implemented and verified             |                             31 |
+| 4         | Validated CSV export           | Implemented and verified             |                             13 |
+| 5         | Interactive dashboard          | Implemented; data-layer tests passed |                             18 |
+| 6         | Final submission preparation   | In progress                          |                              — |
+| **Total** | **Ten verification scripts**   |                                      |                        **110** |
+
+## Quick start
+
+### Requirements
+
+- Python 3.11 (development environment: 3.11.3), pip and Git.
+- Dependencies pinned in `requirements.txt`.
+- A valid Gemini API key and internet access for new LLM classifications; internet access for fresh openFDA requests.
+- No separate database server is required.
+
+### 1. Install dependencies
+
+From the repository root, in Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip check
+```
+
+On macOS/Linux, activate the environment using `source .venv/bin/activate` instead.
+
+### 2. Configure credentials
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On macOS/Linux use `cp .env.example .env`. Set the following values in the local `.env` file:
+
+```dotenv
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
+Never commit the actual API key. The configured model must be available to the supplied Gemini account.
+
+### 3. Process both deliveries
+
+For a new database, run the supplied deliveries in order:
+
+```bash
+python main.py data/delivery_1
+python main.py data/delivery_2
+```
+
+Each command imports the delivery, classifies pending comments, refreshes missing or expired FDA enrichment and exports the complete classification CSV when all classifications are valid. The SQLite database is created automatically. Delivery 2 relies on the products from Delivery 1.
+
+To process a subsequent delivery, pass its folder to `main.py`. Replaying an unchanged delivery reuses current classifications and fresh FDA records. If processing is interrupted, rerun the same command; completed results are persisted.
+
+### 4. Open the dashboard
+
+```bash
+python -m streamlit run dashboard.py
+```
+
+Open <http://127.0.0.1:8501>. The dashboard reads `campaigns.db` without modifying it or calling external APIs. If a populated database is supplied separately for review, place it in the repository root before launching the dashboard; no Gemini key is needed merely to view stored results. FDA counts may be shown as unavailable if the stored cache has expired.
+
+### 5. Locate the required output
+
+The complete five-column deliverable is `output/classifications.csv`. Generate it independently with `python run_export.py` and verify it with `python inspect_export.py`.
+
+The generated database and output directory are currently ignored by Git. A reviewer-ready database and the required CSV must be explicitly included in the submission or regenerated using the instructions above. Their final packaging has not yet been verified.
 
 ## Technology stack
 
-- Python 3.11
-- SQLite
-- Flask (planned)
-- HTML and CSS (planned)
-- LLM integration (planned)
-- openFDA API (planned)
-- Git for version control
-
-## Current implementation
-
-- Relational SQLite database
-- Reusable CSV import pipeline
-- Data cleaning and normalization
-- Duplicate prevention
-- Comment version tracking
-- Preservation of comments with missing post references
-- Automated import verification
-
-LLM classification, openFDA enrichment, the dashboard and CSV export will be implemented in later milestones.
+| Technology                   | Purpose                               |
+| ---------------------------- | ------------------------------------- |
+| Python 3.11                  | Data processing and application logic |
+| SQLite                       | Local relational database             |
+| Google Gemini / google-genai | Structured LLM classification         |
+| requests / openFDA           | External ingredient report enrichment |
+| python-dotenv                | Local configuration                   |
+| Streamlit 1.68.0             | Interactive dashboard                 |
+| Pandas 3.1.2                 | Data preparation and aggregation      |
+| Plotly 7.2.0                 | Interactive charts                    |
+| CSS                          | Dashboard styling                     |
+| Git                          | Version control                       |
 
 ## Project structure
 
 ```text
 campaign-comment-insights/
 ├── data/
-│   ├── delivery_1/
-│   │   ├── products.csv
-│   │   ├── campaigns.csv
-│   │   ├── posts.csv
-│   │   └── comments.csv
-│   ├── delivery_2/
-│   │   ├── campaigns.csv
-│   │   ├── posts.csv
-│   │   └── comments.csv
+│   ├── delivery_1/             # products, campaigns, posts, comments CSVs
+│   ├── delivery_2/             # campaigns, posts, comments CSVs
 │   └── labelled_sample.csv
+├── assets/
+│   └── dashboard.css
+├── .streamlit/
+│   └── config.toml
 ├── output/
+│   └── classifications.csv    # generated
+├── campaigns.db               # generated SQLite database
+├── .env.example
 ├── .gitignore
+├── requirements.txt
 ├── schema.sql
 ├── main.py
 ├── importer.py
+├── classifier.py
+├── prompt.txt
+├── batch_instructions.txt
+├── fda_client.py
+├── exporter.py
+├── dashboard.py
+├── dashboard_data.py
+├── run_fda.py
+├── run_export.py
+├── test_fda_api.py            # exploratory live API test
+├── inspect_results.py
+├── inspect_fda.py
+├── inspect_export.py
+├── evaluate.py
 ├── verify_import.py
+├── verify_classification.py
+├── verify_pipeline.py
+├── verify_batch.py
+├── verify_batch_pipeline.py
+├── verify_fda_schema.py
+├── verify_fda_client.py
+├── verify_fda_persistence.py
+├── verify_export.py
+├── verify_dashboard.py
 ├── README.md
 └── AI_LOG.md
 ```
 
-## Setup and usage
+The tree describes the implemented project, including generated files; it is not a verified list of Git-tracked files.
 
-Python 3.11 is recommended.
+## Application architecture
 
-The current import pipeline uses only Python's standard library. No additional packages or database server are required.
-
-Import the first delivery:
-
-```bash
-python main.py data/delivery_1
+```mermaid
+flowchart TD
+    A[CSV deliveries] --> B[main.py]
+    B --> C[importer.py]
+    B --> D[classifier.py]
+    B --> E[fda_client.py]
+    B --> F[exporter.py]
+    C --> G[(SQLite)]
+    D <--> G
+    D <--> H[Gemini API]
+    E <--> G
+    E <--> I[openFDA API]
+    G --> F
+    F --> J[classifications.csv]
+    G --> K[dashboard_data.py]
+    K --> L[dashboard.py / Streamlit]
 ```
 
-Import the second delivery:
+The pipeline runs four phases sequentially. The dashboard is launched separately and reads stored results. Standalone FDA and CSV utilities allow individual phases to be run independently.
 
-```bash
-python main.py data/delivery_2
-```
+## Milestone 1 — Data ingestion and SQLite
 
-The SQLite database `campaigns.db` is created automatically.
-
-Future deliveries can be processed using the same command with a different folder path.
-
-```bash
-python main.py data/delivery_3
-```
-
-Run the automated verification tests:
-
-```bash
-python verify_import.py
-```
-
-The tests use an in-memory database and do not modify the application's permanent database.
-
-## Database design
+### Database design
 
 ```mermaid
 erDiagram
     PRODUCTS ||--o{ CAMPAIGNS : has
     CAMPAIGNS ||--o{ POSTS : contains
     POSTS o|--o{ COMMENTS : receives
+    COMMENTS ||--o| CLASSIFICATIONS : has
+    PRODUCTS ||--o| FDA_ENRICHMENT : has
 
     PRODUCTS {
         TEXT product_id PK
@@ -138,6 +221,31 @@ erDiagram
         INTEGER likes
         TEXT version_at
     }
+    CLASSIFICATIONS {
+        TEXT comment_id PK, FK
+        TEXT text_hash
+        TEXT topic
+        TEXT sentiment
+        INTEGER side_effect_flag
+        TEXT reason
+        TEXT status
+        TEXT error_message
+        INTEGER needs_review
+        TEXT model
+        TEXT prompt_version
+        TEXT classified_at
+    }
+    FDA_ENRICHMENT {
+        TEXT product_id PK, FK
+        TEXT active_ingredient
+        TEXT normalized_ingredient
+        INTEGER report_count
+        TEXT search_query
+        TEXT source_last_updated
+        TEXT fetched_at
+        TEXT status
+        TEXT error_message
+    }
 ```
 
 The original IDs supplied in the CSV files are used as primary keys.
@@ -146,7 +254,7 @@ Foreign-key enforcement is explicitly enabled on the SQLite connection.
 
 Records are imported in dependency order: products, campaigns, posts and comments.
 
-## Data-cleaning decisions
+### Data-cleaning decisions
 
 | Problem                            | Example                          | Solution                                     |
 | ---------------------------------- | -------------------------------- | -------------------------------------------- |
@@ -167,7 +275,7 @@ Records are imported in dependency order: products, campaigns, posts and comment
 
 The original CSV files are kept unchanged. Cleaning is performed during import.
 
-### Cleaning assumptions
+#### Cleaning assumptions
 
 The correction from P1 to P01 is supported by the campaign name "Exam Season Sleep" and the fact that P01 is the sleep-aid product Calmeryn Night. This correction has not been confirmed by the client.
 
@@ -179,7 +287,7 @@ Timestamps without explicit timezone information are treated as UTC for consiste
 
 Unrecognized timestamp formats raise an error instead of being silently converted.
 
-## Comments referencing nonexistent posts
+### Comments referencing nonexistent posts
 
 Comments must not be discarded simply because their referenced posts are missing.
 
@@ -194,9 +302,9 @@ This maintains database integrity while preserving the original comment and its 
 
 The importer also attempts to restore unresolved relationships when missing posts become available in a later delivery.
 
-Unresolved comments will remain available for LLM classification and human review.
+Unresolved comments remain available for LLM classification and human review.
 
-## Incremental imports and version tracking
+### Incremental imports and version tracking
 
 The pipeline uses SQLite upserts to prevent duplicate database records.
 
@@ -211,9 +319,9 @@ Incoming comments are compared with existing database records:
 
 Conflicting texts with identical version timestamps raise an error rather than arbitrarily selecting one version.
 
-This design will support incremental LLM classification, allowing classifications to be reused when comment text has not changed.
+This design supports incremental LLM classification, allowing classifications to be reused when comment text has not changed.
 
-## Verification results
+### Verification results
 
 | Test                                       | Result |
 | ------------------------------------------ | -----: |
@@ -232,26 +340,11 @@ All automated import verification tests passed.
 
 Complete comment snapshots were compared after replaying both deliveries to verify that existing records and edited texts remained unchanged.
 
-## Current limitations and future improvements
+Historical version protection applies to comments. Products, campaigns and posts do not contain edit timestamps. Future improvements include stricter validation of unexpected input formats, more transaction rollback tests and parent-record versioning when suitable timestamps become available. Missing-post relationship repair is already covered by the classification pipeline tests.
 
-- Implement LLM classification with reusable results for unchanged comments.
-- Integrate openFDA reaction data.
-- Build a Flask dashboard and human-review workflow.
-- Export classified comments to CSV.
-- Evaluate classification quality using the labelled sample.
-- Add synthetic tests for transaction rollback and missing-post relationship repair.
-- Improve logging and validation for unexpected future data formats.
-- Introduce historical version tracking for parent records if future exports provide suitable timestamps.
+## Milestone 2 — LLM classification
 
-Currently, historical version protection applies to comments. Products, campaigns and posts do not contain edit timestamps.
-
-## AI assistance
-
-AI assistance was used during development. Details, corrections and verification are documented in `AI_LOG.md`.
-
-## LLM Classification
-
-The application uses Google Gemini 3.1 Flash-Lite to classify German and English campaign comments into six predefined topics, three sentiment categories, and a boolean side-effect flag.
+The application is configured to use Google Gemini 3.1 Flash-Lite to classify German and English campaign comments into six predefined topics, three sentiment categories, and a boolean side-effect flag.
 
 Classification instructions are maintained separately in `prompt.txt` and `batch_instructions.txt`.
 
@@ -289,22 +382,7 @@ Replaying the same delivery after completion required zero additional API reques
 
 ### Running the classification pipeline
 
-Install the dependencies:
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-Copy `.env.example` to `.env` and configure a valid Gemini API key.
-
-For a new database, process the deliveries in order:
-
-```bash
-python main.py data/delivery_1
-python main.py data/delivery_2
-```
-
-For development and testing:
+Follow the Quick start instructions to configure credentials and process both deliveries. For development and testing:
 
 ```bash
 python main.py data/delivery_1 --import-only
@@ -375,7 +453,7 @@ python verify_batch.py
 python verify_batch_pipeline.py
 ```
 
-All 48 automated test scenarios passed.
+All 42 classification-related scenarios passed (48 cumulative, including six import scenarios).
 
 The completed production database can be inspected and evaluated without additional API requests:
 
@@ -391,11 +469,11 @@ python evaluate.py
 - Evaluate classification performance using a larger and more representative labelled dataset.
 - Investigate false-positive flags involving returning existing symptoms.
 - Support deliberate reclassification when the model or classification prompt changes.
-- Ensure reporting excludes incomplete and outdated classifications.
+- Expand validation and monitoring of semantic classification errors. Current reporting already excludes incomplete and outdated classifications from classification analytics.
 
 LLM-generated side-effect flags are potential safety signals for human review, not medically confirmed adverse reactions.
 
-## openFDA API Enrichment
+## Milestone 3 — openFDA enrichment
 
 The application enriches pharmaceutical products with adverse-event report counts retrieved from the public openFDA drug event API.
 
@@ -517,7 +595,7 @@ Force FDA refresh:
 python main.py data/delivery_2 --refresh-fda
 ```
 
-Configure cache lifetime:
+Configure cache lifetime for this pipeline run (the dashboard uses the default seven-day policy):
 
 ```bash
 python main.py data/delivery_2 --fda-max-age-days 14
@@ -541,7 +619,7 @@ Inspect persisted FDA data:
 python inspect_fda.py
 ```
 
-The `--import-only` option skips both Gemini classification and FDA enrichment.
+The `--import-only` option skips Gemini classification, FDA enrichment and CSV export.
 
 ### Verification
 
@@ -586,7 +664,7 @@ Current implementation limitations include:
 
 Data source: https://open.fda.gov/apis/drug/event/
 
-## CSV Classification Export
+## Milestone 4 — CSV classification export
 
 The application generates a complete CSV containing the current classification of every unique comment.
 
@@ -744,7 +822,7 @@ The generated output directory is excluded from Git. The required classification
 
 The automated tests verify preservation of existing output after validation failures. Operating-system write failures and locked output files have not been independently simulated.
 
-## Interactive Dashboard
+## Milestone 5 — Interactive dashboard
 
 The application includes a Streamlit dashboard designed for campaign analysis, product safety monitoring and human assessment of flagged customer feedback.
 
@@ -817,7 +895,7 @@ Provides a searchable review queue containing:
 
 Review categories may overlap. Each comment appears only once in the complete review queue.
 
-The interface supports manual assessment but does not currently persist reviewer decisions.
+The interface supports manual assessment but does not currently persist reviewer decisions. Supplementary review exports mitigate spreadsheet formula injection by prefixing potentially dangerous text values; original stored comments are unchanged. This mitigation is not a universal guarantee across spreadsheet applications.
 
 ### Dashboard architecture
 
@@ -879,3 +957,63 @@ The dashboard tests verify database counts, classification validity, filtering, 
 - AI-generated safety signals require human assessment and are not confirmed medical adverse reactions.
 
 Future improvements could include persistent review workflows, reviewer audit trails, pagination for larger datasets, browser-level automated testing and authentication for multi-user deployment.
+
+## Milestone 6 — Final submission preparation
+
+The application implementation and numbered regression scenarios have been verified. Final delivery checks remain in progress:
+
+- Audit Git-tracked files and history for credentials and unnecessary local artifacts.
+- Confirm the required classification CSV and decide how to provide the populated SQLite database for reviewers.
+- Verify installation in a clean Python environment using the pinned dependencies.
+- Capture current dashboard screenshots and confirm all four pages and downloads.
+- Verify final submission requirements and package the deliverables.
+
+Do not treat these items as completed until they have been checked. The production database should be preserved rather than deleted or needlessly reclassified.
+
+## Complete verification suite
+
+Run the following scripts from the repository root in the configured environment. The first nine scripts use in-memory databases and mocked external calls where applicable; dashboard verification reads the populated local database. No live API requests are needed for this regression suite.
+
+| Script                      | Numbered scenarios passed |
+| --------------------------- | ------------------------: |
+| `verify_import.py`          |                         6 |
+| `verify_classification.py`  |                        12 |
+| `verify_pipeline.py`        |                         8 |
+| `verify_batch.py`           |                        14 |
+| `verify_batch_pipeline.py`  |                         8 |
+| `verify_fda_schema.py`      |                         8 |
+| `verify_fda_client.py`      |                        13 |
+| `verify_fda_persistence.py` |                        10 |
+| `verify_export.py`          |                        13 |
+| `verify_dashboard.py`       |                        18 |
+| **Total**                   |                   **110** |
+
+PowerShell example (stops on the first failure):
+
+```powershell
+$tests = @(
+    "verify_import.py", "verify_classification.py", "verify_pipeline.py",
+    "verify_batch.py", "verify_batch_pipeline.py", "verify_fda_schema.py",
+    "verify_fda_client.py", "verify_fda_persistence.py", "verify_export.py",
+    "verify_dashboard.py"
+)
+foreach ($test in $tests) {
+    python $test
+    if ($LASTEXITCODE -ne 0) { throw "Failed: $test" }
+}
+```
+
+Production inspection and labelled-sample evaluation:
+
+```bash
+python inspect_results.py
+python inspect_fda.py
+python inspect_export.py
+python evaluate.py
+```
+
+The production inspection scripts and dashboard verification contain assertions specific to the supplied dataset and its recorded classifications. A fresh LLM run can produce different labels and counts; FDA data also changes over time. `inspect_fda.py` expects fresh cache entries. These checks are snapshot verification, not general acceptance criteria for future deliveries. The 110 numbered scenarios do not establish perfect model accuracy, complete browser coverage or exhaustive pipeline failure-path coverage.
+
+## AI assistance
+
+ChatGPT was used as a development assistant for architecture, implementation suggestions, debugging, test design and documentation. Gemini is used by the application for comment classification. Implementation decisions, observed AI mistakes, corrections and verification are documented in [AI_LOG.md](AI_LOG.md).
