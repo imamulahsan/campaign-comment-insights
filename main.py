@@ -24,6 +24,11 @@ from fda_client import (
     enrich_products
 )
 
+from exporter import (
+    DEFAULT_OUTPUT_PATH,
+    export_classifications
+)
+
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -47,7 +52,7 @@ def main():
     parser.add_argument(
         "--import-only",
         action="store_true",
-        help="Import data without external API processing"
+        help="Import data without enrichment or export"
     )
 
     parser.add_argument(
@@ -97,11 +102,26 @@ def main():
         help="Maximum age of cached FDA results in days"
     )
 
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Path to the generated classification CSV"
+    )
+
+    parser.add_argument(
+        "--skip-export",
+        action="store_true",
+        help="Skip classification CSV export"
+    )
+
     args = parser.parse_args()
 
     delivery_folder = args.delivery
 
-    # Validate command-line arguments.
+    # -----------------------------------------
+    # VALIDATE COMMAND-LINE ARGUMENTS
+    # -----------------------------------------
 
     if not delivery_folder.is_dir():
 
@@ -153,6 +173,70 @@ def main():
             "--refresh-fda cannot be used "
             "with --import-only"
         )
+
+    if args.output is not None and args.skip_export:
+
+        parser.error(
+            "--output cannot be combined "
+            "with --skip-export"
+        )
+
+    if args.output is not None and args.import_only:
+
+        parser.error(
+            "--output cannot be used "
+            "with --import-only"
+        )
+
+    # Prevent test databases from overwriting the
+    # production CSV by default.
+
+    if args.output is None:
+
+        if args.db.resolve() == DB_PATH.resolve():
+
+            output_path = DEFAULT_OUTPUT_PATH
+
+        else:
+
+            output_path = (
+                DEFAULT_OUTPUT_PATH.parent
+                / f"{args.db.stem}_classifications.csv"
+            )
+
+    else:
+
+        output_path = args.output
+
+    if not args.import_only and not args.skip_export:
+
+        if output_path.suffix.lower() != ".csv":
+
+            parser.error(
+                "Output file must have a .csv extension"
+            )
+
+        if output_path.resolve() == args.db.resolve():
+
+            parser.error(
+                "Output must not overwrite the database"
+            )
+
+        if output_path.resolve().is_relative_to(
+            delivery_folder.resolve()
+        ):
+
+            parser.error(
+                "Output must not overwrite input delivery files"
+            )
+
+        if output_path.resolve().is_relative_to(
+            (BASE_DIR / "data").resolve()
+        ):
+
+            parser.error(
+                "Output must not be written into the data folder"
+            )
 
     connection = sqlite3.connect(args.db)
 
@@ -210,6 +294,15 @@ def main():
 
             print(
                 "FDA enrichment skipped (--import-only)."
+            )
+
+            print(
+                "CSV export skipped (--import-only)."
+            )
+
+            print(
+                "Any existing CSV may represent "
+                "an older database snapshot."
             )
 
             return 0
@@ -282,12 +375,81 @@ def main():
             fda_failed = fda_counts["failed"]
 
         # -----------------------------------------
-        # FINAL PIPELINE SUMMARY
+        # PHASE 4: CSV EXPORT
         # -----------------------------------------
 
         remaining = len(
             get_pending_comments(connection)
         )
+
+        export_failed = False
+        export_status = "Not started"
+
+        if args.skip_export:
+
+            export_status = "Skipped by user"
+
+            print(
+                "\nCSV export skipped (--skip-export)."
+            )
+
+            print(
+                "Any existing CSV may represent "
+                "an older database snapshot."
+            )
+
+        elif (
+            remaining > 0
+            or classification_counts["failed"] > 0
+        ):
+
+            export_status = (
+                "Skipped: incomplete classifications"
+            )
+
+            print(
+                "\nCSV export skipped because "
+                "classifications are incomplete."
+            )
+
+            print(
+                "Any existing CSV may represent "
+                "an older database snapshot."
+            )
+
+        else:
+
+            print("\n--- Phase 4: CSV export ---")
+
+            try:
+
+                export_classifications(
+                    connection,
+                    output_path
+                )
+
+                export_status = "Completed"
+
+            except (
+                ValueError,
+                OSError,
+                sqlite3.Error
+            ) as error:
+
+                export_failed = True
+                export_status = "Failed"
+
+                print(f"\nCSV export failed: {error}")
+
+                print(
+                    "No new complete CSV was published. "
+                    "Any existing CSV may represent "
+                    "an older database snapshot."
+                )
+
+        # -----------------------------------------
+        # FINAL PIPELINE SUMMARY
+        # -----------------------------------------
 
         print("\n--- Final pipeline summary ---")
 
@@ -312,9 +474,12 @@ def main():
                 fda_failed
             )
 
+        print(f"CSV export: {export_status}")
+
         if (
             classification_counts["failed"] > 0
             or fda_failed > 0
+            or export_failed
         ):
 
             print(
@@ -340,11 +505,11 @@ def main():
                 f"{remaining} comments remain pending."
             )
 
-        elif args.skip_fda:
+        elif args.skip_fda or args.skip_export:
 
             print(
                 "\nDelivery processing completed "
-                "with FDA enrichment skipped."
+                "with optional phases skipped."
             )
 
         else:
